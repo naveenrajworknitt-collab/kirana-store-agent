@@ -31,6 +31,10 @@ async def test_customer_storefront_ui_catalog_search_and_owner_auth(
             assert "place order" in html_lower
             assert "view receipt" in html_lower
             assert "checking availability" in html_lower
+            assert 'id="bagbackdrop" class="backdrop" hidden' in html_lower
+            assert "prefers-reduced-motion" in html_lower
+            assert "fly-clone" in html_lower
+            assert "headerbagtotal" not in html_lower
 
             for forbidden in (
                 "judge",

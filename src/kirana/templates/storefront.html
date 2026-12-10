@@ -58,7 +58,7 @@
     button {
       font-family: inherit;
       cursor: pointer;
-      transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+      transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
     }
     button:disabled {
       opacity: 0.55;
@@ -75,7 +75,7 @@
       border-bottom: 1px solid var(--border);
     }
     .header-inner {
-      max-width: 1280px;
+      max-width: 1200px;
       margin: 0 auto;
       padding: 12px 20px;
       display: flex;
@@ -163,15 +163,57 @@
     }
     .btn-ghost:hover:not(:disabled) { background: var(--surface-warm); color: var(--ink); }
 
-    /* Main Store Layout */
+    .bag-count-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 7px;
+      border-radius: 999px;
+      background: var(--primary);
+      color: #FAF7F2;
+      font-size: 0.78rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Fly-to-bag clone & landing bounce */
+    .fly-clone {
+      position: fixed;
+      z-index: 80;
+      width: 52px;
+      height: 52px;
+      border-radius: 12px;
+      overflow: hidden;
+      pointer-events: none;
+      box-shadow: 0 10px 24px rgba(15, 76, 58, 0.28);
+      border: 2px solid #FFFFFF;
+      background: var(--surface);
+      will-change: transform, opacity;
+      transform-origin: center center;
+    }
+    .fly-clone img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    @keyframes bagBounce {
+      0% { transform: scale(1); }
+      40% { transform: scale(1.13); }
+      72% { transform: scale(0.96); }
+      100% { transform: scale(1); }
+    }
+    .bag-bounce {
+      animation: bagBounce 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Main Shop-First Layout */
     main.store-shell {
-      max-width: 1280px;
+      max-width: 1200px;
       margin: 0 auto;
-      padding: 20px 20px 36px;
-      display: grid;
-      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.85fr);
-      gap: 24px;
-      align-items: start;
+      padding: 20px 20px 44px;
     }
 
     .shop-column { min-width: 0; }
@@ -270,8 +312,8 @@
     /* Product Cards Grid */
     .product-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+      gap: 16px;
     }
     .product-card {
       background: var(--surface);
@@ -433,163 +475,7 @@
       color: var(--muted);
     }
 
-    /* Desktop Bag Panel */
-    aside.bag-panel {
-      position: sticky;
-      top: 84px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      box-shadow: var(--shadow-md);
-      padding: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      min-width: 0;
-    }
-    .bag-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-    }
-    .bag-header h2 {
-      margin: 0;
-      font-size: 1.06rem;
-      font-weight: 800;
-      color: var(--primary);
-    }
-    .bag-count-badge {
-      background: var(--primary-soft);
-      color: var(--primary);
-      font-size: 0.76rem;
-      font-weight: 800;
-      padding: 4px 9px;
-      border-radius: 999px;
-    }
-
-    .bag-items {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-      max-height: 330px;
-      overflow-y: auto;
-    }
-    .bag-row {
-      display: grid;
-      grid-template-columns: 44px minmax(0, 1fr) auto;
-      gap: 10px;
-      align-items: center;
-      padding-bottom: 10px;
-      border-bottom: 1px solid #F0E9DC;
-    }
-    .bag-thumb {
-      width: 44px;
-      height: 44px;
-      border-radius: 8px;
-      overflow: hidden;
-      background: var(--surface-warm);
-      border: 1px solid var(--border);
-      display: grid;
-      place-items: center;
-    }
-    .bag-thumb img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-    .bag-item-info { min-width: 0; }
-    .bag-item-name {
-      font-size: 0.86rem;
-      font-weight: 700;
-      color: var(--ink);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .bag-item-sub {
-      font-size: 0.76rem;
-      color: var(--muted);
-    }
-    .bag-item-controls {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 4px;
-    }
-    .bag-line-total {
-      font-weight: 800;
-      font-size: 0.88rem;
-      font-variant-numeric: tabular-nums;
-    }
-    .bag-mini-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .stepper.mini { min-height: 30px; border-radius: 7px; }
-    .stepper.mini button { width: 26px; height: 30px; font-size: 0.9rem; }
-    .stepper.mini span { min-width: 20px; font-size: 0.8rem; }
-    .remove-link {
-      background: transparent;
-      border: none;
-      color: var(--danger);
-      font-size: 0.74rem;
-      font-weight: 700;
-      padding: 4px 6px;
-    }
-
-    .bag-summary {
-      border-top: 1.5px dashed var(--border);
-      padding-top: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .bag-total-line {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      font-weight: 800;
-      font-size: 1.05rem;
-    }
-    .bag-total-amt {
-      font-size: 1.28rem;
-      color: var(--primary);
-      font-variant-numeric: tabular-nums;
-    }
-
-    .order-confirmed-card {
-      background: var(--primary-soft);
-      border: 1px solid #A7D7C5;
-      border-radius: 12px;
-      padding: 14px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .order-confirmed-card strong {
-      color: var(--primary);
-      font-size: 0.98rem;
-    }
-    .order-confirmed-sub {
-      font-size: 0.84rem;
-      color: var(--ink);
-    }
-
-    .alert-box {
-      background: var(--danger-soft);
-      border: 1px solid #FECDCA;
-      color: var(--danger);
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-size: 0.84rem;
-      font-weight: 600;
-    }
-
-    /* Hinglish Assistant Drawer & Receipt Modal */
+    /* Drawers & Modals (Bag, Hinglish Assistant, Receipt) */
     .backdrop {
       position: fixed;
       inset: 0;
@@ -604,7 +490,7 @@
       padding: 16px;
     }
     .drawer {
-      width: min(480px, 100%);
+      width: min(460px, 100%);
       height: 100%;
       background: var(--surface);
       display: flex;
@@ -651,6 +537,127 @@
       flex-direction: column;
       gap: 12px;
     }
+    .drawer-footer {
+      padding: 14px 18px calc(16px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+    }
+
+    .bag-items {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .bag-row {
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #F0E9DC;
+    }
+    .bag-thumb {
+      width: 48px;
+      height: 48px;
+      border-radius: 9px;
+      overflow: hidden;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+    }
+    .bag-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .bag-item-info { min-width: 0; }
+    .bag-item-name {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bag-item-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .bag-item-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+    .bag-line-total {
+      font-weight: 800;
+      font-size: 0.9rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .bag-mini-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stepper.mini { min-height: 30px; border-radius: 7px; }
+    .stepper.mini button { width: 26px; height: 30px; font-size: 0.9rem; }
+    .stepper.mini span { min-width: 20px; font-size: 0.8rem; }
+    .remove-link {
+      background: transparent;
+      border: none;
+      color: var(--danger);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 6px;
+    }
+
+    .bag-summary {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bag-total-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-weight: 800;
+      font-size: 1.05rem;
+    }
+    .bag-total-amt {
+      font-size: 1.28rem;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .order-confirmed-card {
+      background: var(--primary-soft);
+      border: 1px solid #A7D7C5;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .order-confirmed-card strong {
+      color: var(--primary);
+      font-size: 0.98rem;
+    }
+    .order-confirmed-sub {
+      font-size: 0.84rem;
+      color: var(--ink);
+    }
+
+    .alert-box {
+      background: var(--danger-soft);
+      border: 1px solid #FECDCA;
+      color: var(--danger);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
     .sample-chips {
       display: flex;
       flex-wrap: wrap;
@@ -722,6 +729,7 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .spinner-dot { animation: none; }
+      .bag-bounce { animation: none; }
       button, .product-card { transition: none; }
     }
 
@@ -781,11 +789,6 @@
       font-size: 0.92rem;
     }
 
-    .drawer-footer {
-      padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
-      border-top: 1px solid var(--border);
-      background: var(--bg);
-    }
     .chat-form {
       display: flex;
       gap: 8px;
@@ -829,35 +832,16 @@
     .mobile-bag-bar {
       display: none;
     }
-    .mobile-close-bag {
-      display: none;
-    }
 
     @media (max-width: 959px) {
       main.store-shell {
-        grid-template-columns: minmax(0, 1fr);
         padding: 14px 14px 96px;
-        gap: 16px;
       }
       .product-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
       }
       .header-bag-btn { display: none; }
-      aside.bag-panel {
-        display: none;
-      }
-      aside.bag-panel.mobile-open {
-        display: flex;
-        position: fixed;
-        inset: 0;
-        top: auto;
-        max-height: 86vh;
-        z-index: 35;
-        border-radius: 18px 18px 0 0;
-        padding-bottom: calc(18px + env(safe-area-inset-bottom));
-      }
-      .mobile-close-bag { display: inline-flex; }
       .mobile-bag-bar {
         position: fixed;
         left: 0;
@@ -873,19 +857,8 @@
         padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
         box-shadow: 0 -6px 20px rgba(23, 35, 30, 0.22);
       }
-      .mobile-bag-meta {
-        display: flex;
-        flex-direction: column;
-      }
-      .mobile-bag-meta small {
-        font-size: 0.74rem;
-        color: #CBE4D6;
-      }
-      .mobile-bag-meta strong {
-        font-size: 1.06rem;
-        font-variant-numeric: tabular-nums;
-      }
       .mobile-view-bag-btn {
+        width: 100%;
         background: #FAF7F2;
         color: var(--primary);
         border: none;
@@ -893,7 +866,11 @@
         padding: 10px 16px;
         min-height: 44px;
         font-weight: 800;
-        font-size: 0.9rem;
+        font-size: 0.94rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
       }
     }
   </style>
@@ -921,8 +898,14 @@
           </svg>
           Ask for groceries
         </button>
-        <button id="headerBagBtn" type="button" class="btn-outline header-bag-btn" onclick="focusBag()">
-          Bag (<span id="headerBagCount">0</span>) &middot; <span id="headerBagTotal">&#8377;0.00</span>
+        <button id="headerBagBtn" type="button" class="btn-outline header-bag-btn" aria-haspopup="dialog" aria-expanded="false" onclick="openBag(this)">
+          <svg id="headerBagIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <path d="M16 10a4 4 0 0 1-8 0" />
+          </svg>
+          <span>View bag</span>
+          <span id="headerBagCount" class="bag-count-pill">0</span>
         </button>
       </div>
     </div>
@@ -955,45 +938,55 @@
       <div id="catalogAlert" class="alert-box" role="alert" style="margin-bottom:12px;" hidden></div>
       <div id="productGrid" class="product-grid"></div>
     </section>
+  </main>
 
-    <!-- Unified Shopper Bag -->
-    <aside id="bagPanel" class="bag-panel" aria-labelledby="bagHeading">
-      <div class="bag-header">
+  <!-- Mobile Sticky View Bag Button (Closed Bag Summary: Count Only) -->
+  <div id="mobileBagBar" class="mobile-bag-bar" aria-label="Shopping bag">
+    <button id="mobileViewBagBtn" type="button" class="mobile-view-bag-btn" aria-haspopup="dialog" aria-expanded="false" onclick="openBag(this)">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+        <line x1="3" y1="6" x2="21" y2="6" />
+        <path d="M16 10a4 4 0 0 1-8 0" />
+      </svg>
+      <span>View bag</span>
+      <span id="mobileBagCount" class="bag-count-pill">0</span>
+    </button>
+  </div>
+
+  <!-- Closed-by-default Bag Drawer -->
+  <div id="bagBackdrop" class="backdrop" hidden onclick="if (event.target === this) closeBag()">
+    <aside id="bagDrawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="bagHeading">
+      <div class="drawer-head">
         <div style="display:flex;align-items:center;gap:8px;">
           <h2 id="bagHeading">Your bag</h2>
-          <span id="bagCountBadge" class="bag-count-badge">0 items</span>
+          <span id="bagCountBadge" class="bag-count-pill">0</span>
         </div>
-        <button id="closeMobileBagBtn" type="button" class="btn-ghost mobile-close-bag" onclick="closeMobileBag()">Close</button>
+        <button id="closeBagBtn" type="button" class="btn-ghost" onclick="closeBag()">Close</button>
       </div>
 
-      <div id="bagAlert" class="alert-box" role="alert" hidden></div>
-      <div id="bagItems" class="bag-items"></div>
+      <div class="drawer-body">
+        <div id="bagAlert" class="alert-box" role="alert" hidden></div>
+        <div id="bagItems" class="bag-items"></div>
 
-      <div id="bagSummary" class="bag-summary" hidden>
-        <div class="bag-total-line">
-          <span>Bag total</span>
-          <span id="bagTotalAmount" class="bag-total-amt">&#8377;0.00</span>
+        <div id="orderConfirmedBox" class="order-confirmed-card" hidden>
+          <strong id="orderConfirmedTitle">Order confirmed</strong>
+          <div id="orderConfirmedSub" class="order-confirmed-sub"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+            <button id="viewReceiptBtn" type="button" class="btn-primary" onclick="openReceiptModal()">View receipt</button>
+          </div>
         </div>
-        <button id="placeOrderBtn" type="button" class="btn-primary" onclick="placeOrder()">Place order</button>
       </div>
 
-      <div id="orderConfirmedBox" class="order-confirmed-card" hidden>
-        <strong id="orderConfirmedTitle">Order confirmed</strong>
-        <div id="orderConfirmedSub" class="order-confirmed-sub"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-          <button id="viewReceiptBtn" type="button" class="btn-primary" onclick="openReceiptModal()">View receipt</button>
+      <div id="bagSummary" class="drawer-footer" hidden>
+        <div class="bag-summary">
+          <div class="bag-total-line">
+            <span>Subtotal</span>
+            <span id="bagTotalAmount" class="bag-total-amt">&#8377;0.00</span>
+          </div>
+          <button id="placeOrderBtn" type="button" class="btn-primary" onclick="placeOrder()">Place order</button>
         </div>
       </div>
     </aside>
-  </main>
-
-  <!-- Mobile Sticky View Bag Bar -->
-  <div id="mobileBagBar" class="mobile-bag-bar" aria-label="Shopping bag summary">
-    <div class="mobile-bag-meta">
-      <small id="mobileBagCount">0 items in bag</small>
-      <strong id="mobileBagTotal">&#8377;0.00</strong>
-    </div>
-    <button id="mobileViewBagBtn" type="button" class="mobile-view-bag-btn" onclick="openMobileBag()">View bag</button>
   </div>
 
   <!-- Hinglish Assistant Drawer -->
@@ -1070,6 +1063,7 @@
     let isAssistantBusy = false;
     let isBagBusy = false;
     let lastFocusedBeforeModal = null;
+    let lastBagTrigger = null;
 
     function formatINR(val) {
       return '\u20B9' + Number(val || 0).toFixed(2);
@@ -1101,6 +1095,97 @@
       const map = new Map();
       (appState.bag.items || []).forEach(item => map.set(item.sku, item.quantity));
       return map;
+    }
+
+    function visibleBagButton() {
+      const mobileBtn = document.getElementById('mobileViewBagBtn');
+      const headerBtn = document.getElementById('headerBagBtn');
+      if (mobileBtn && mobileBtn.getBoundingClientRect().width > 0 && getComputedStyle(document.getElementById('mobileBagBar')).display !== 'none') {
+        return mobileBtn;
+      }
+      return headerBtn;
+    }
+
+    function prefersReducedMotion() {
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    }
+
+    function triggerBagBounce(targetBtn) {
+      if (!targetBtn || prefersReducedMotion()) return;
+      targetBtn.classList.remove('bag-bounce');
+      void targetBtn.offsetWidth;
+      targetBtn.classList.add('bag-bounce');
+      window.setTimeout(() => targetBtn.classList.remove('bag-bounce'), 300);
+    }
+
+    function animatePhotoToBag(sourceSnapshot) {
+      if (!sourceSnapshot || prefersReducedMotion()) return;
+      const targetBtn = visibleBagButton();
+      if (!targetBtn) return;
+
+      const targetRect = targetBtn.getBoundingClientRect();
+      if (targetRect.width === 0 || targetRect.height === 0) return;
+
+      const clone = document.createElement('div');
+      clone.className = 'fly-clone';
+      clone.setAttribute('aria-hidden', 'true');
+      clone.dataset.sku = sourceSnapshot.sku;
+      if (sourceSnapshot.src) {
+        const img = document.createElement('img');
+        img.src = sourceSnapshot.src;
+        img.alt = '';
+        clone.appendChild(img);
+      } else {
+        clone.innerHTML = FALLBACK_SVG;
+      }
+      document.body.appendChild(clone);
+
+      const cloneSize = 52;
+      const startX = sourceSnapshot.rect.left + sourceSnapshot.rect.width / 2 - cloneSize / 2;
+      const startY = sourceSnapshot.rect.top + sourceSnapshot.rect.height / 2 - cloneSize / 2;
+      const endX = targetRect.left + targetRect.width / 2 - cloneSize / 2;
+      const endY = targetRect.top + targetRect.height / 2 - cloneSize / 2;
+      const ctrlX = (startX + endX) / 2;
+      const ctrlY = Math.min(startY, endY) - 90;
+
+      const duration = 400;
+      const startTs = performance.now();
+
+      function step(now) {
+        const rawT = Math.min(1, (now - startTs) / duration);
+        const t = 1 - Math.pow(1 - rawT, 2);
+        const inv = 1 - t;
+        const x = inv * inv * startX + 2 * inv * t * ctrlX + t * t * endX;
+        const y = inv * inv * startY + 2 * inv * t * ctrlY + t * t * endY;
+        const scale = 1 - 0.72 * t;
+        const opacity = 1 - 0.15 * t;
+
+        clone.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        clone.style.opacity = opacity.toFixed(2);
+
+        if (rawT < 1) {
+          requestAnimationFrame(step);
+        } else {
+          clone.remove();
+          triggerBagBounce(targetBtn);
+        }
+      }
+
+      clone.style.transform = `translate3d(${startX.toFixed(1)}px, ${startY.toFixed(1)}px, 0) scale(1)`;
+      requestAnimationFrame(step);
+    }
+
+    function captureCardSnapshot(sku) {
+      const card = document.querySelector(`.product-card[data-sku="${CSS.escape(sku)}"]`);
+      if (!card) return null;
+      const media = card.querySelector('.product-media');
+      if (!media) return null;
+      const img = media.querySelector('img');
+      return {
+        sku,
+        src: img ? img.currentSrc || img.src : null,
+        rect: media.getBoundingClientRect(),
+      };
     }
 
     function filteredCatalog() {
@@ -1145,12 +1230,12 @@
         } else if (qty > 0) {
           actionHtml = `
             <div class="stepper" role="group" aria-label="Quantity for ${escapeHtml(item.name)}">
-              <button type="button" aria-label="Decrease ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', -1)">&minus;</button>
+              <button type="button" aria-label="Decrease ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', -1, false)">&minus;</button>
               <span>${qty}</span>
-              <button type="button" aria-label="Increase ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">+</button>
+              <button type="button" aria-label="Increase ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, false)">+</button>
             </div>`;
         } else {
-          actionHtml = `<button type="button" class="add-btn" aria-label="Add ${escapeHtml(item.name)} to bag" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">Add</button>`;
+          actionHtml = `<button type="button" class="add-btn" aria-label="Add ${escapeHtml(item.name)} to bag" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, true)">Add</button>`;
         }
 
         return `
@@ -1177,19 +1262,20 @@
       const count = bag.item_count || 0;
       const totalStr = formatINR(bag.total_amount || 0);
 
+      // Closed bag controls show ONLY the item count
       document.getElementById('headerBagCount').textContent = String(count);
-      document.getElementById('headerBagTotal').textContent = totalStr;
-      document.getElementById('bagCountBadge').textContent = `${count} ${count === 1 ? 'item' : 'items'}`;
+      document.getElementById('mobileBagCount').textContent = String(count);
+
+      // Drawer contents (rendered for when shopper clicks View bag)
+      document.getElementById('bagCountBadge').textContent = String(count);
       document.getElementById('bagTotalAmount').textContent = totalStr;
-      document.getElementById('mobileBagCount').textContent = `${count} ${count === 1 ? 'item' : 'items'} in bag`;
-      document.getElementById('mobileBagTotal').textContent = totalStr;
 
       const itemsEl = document.getElementById('bagItems');
       const summaryEl = document.getElementById('bagSummary');
       const items = bag.items || [];
 
       if (!items.length) {
-        itemsEl.innerHTML = `<p style="margin:4px 0;color:var(--muted);font-size:0.88rem;">Your bag is empty. Add groceries from the shop or ask in Hinglish.</p>`;
+        itemsEl.innerHTML = `<p style="margin:4px 0;color:var(--muted);font-size:0.9rem;">Your bag is empty. Add groceries from the shop or ask in Hinglish.</p>`;
         summaryEl.hidden = true;
       } else {
         summaryEl.hidden = false;
@@ -1204,9 +1290,9 @@
               <span class="bag-line-total">${formatINR(item.line_total)}</span>
               <div class="bag-mini-actions">
                 <div class="stepper mini" role="group" aria-label="Bag quantity for ${escapeHtml(item.name)}">
-                  <button type="button" aria-label="Decrease ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', -1)">&minus;</button>
+                  <button type="button" aria-label="Decrease ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', -1, false)">&minus;</button>
                   <span>${item.quantity}</span>
-                  <button type="button" aria-label="Increase ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">+</button>
+                  <button type="button" aria-label="Increase ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, false)">+</button>
                 </div>
                 <button type="button" class="remove-link" aria-label="Remove ${escapeHtml(item.name)}" onclick="removeBagItem('${escapeHtml(item.sku)}')">Remove</button>
               </div>
@@ -1347,10 +1433,11 @@
       }
     }
 
-    async function changeBagQty(sku, delta) {
+    async function changeBagQty(sku, delta, animateOnAdd) {
       if (isBagBusy) return;
       isBagBusy = true;
       showBagAlert('');
+      const snapshot = animateOnAdd && delta > 0 ? captureCardSnapshot(sku) : null;
       try {
         const res = await fetch('/api/bag/item', {
           method: 'POST',
@@ -1363,6 +1450,9 @@
           return;
         }
         applyState(data);
+        if (snapshot) {
+          animatePhotoToBag(snapshot);
+        }
       } catch (err) {
         showBagAlert('Could not update bag right now.');
       } finally {
@@ -1422,6 +1512,25 @@
       }
     }
 
+    function openBag(triggerEl) {
+      lastBagTrigger = triggerEl || visibleBagButton();
+      document.getElementById('bagBackdrop').hidden = false;
+      document.getElementById('headerBagBtn').setAttribute('aria-expanded', 'true');
+      document.getElementById('mobileViewBagBtn').setAttribute('aria-expanded', 'true');
+      renderBag();
+      document.getElementById('closeBagBtn').focus();
+    }
+
+    function closeBag() {
+      document.getElementById('bagBackdrop').hidden = true;
+      document.getElementById('headerBagBtn').setAttribute('aria-expanded', 'false');
+      document.getElementById('mobileViewBagBtn').setAttribute('aria-expanded', 'false');
+      const target = visibleBagButton() || lastBagTrigger;
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    }
+
     function openReceiptModal() {
       const order = appState.order_confirmation;
       if (!order) return;
@@ -1467,21 +1576,6 @@
       if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
         lastFocusedBeforeModal.focus();
       }
-    }
-
-    function openMobileBag() {
-      document.getElementById('bagPanel').classList.add('mobile-open');
-      document.getElementById('closeMobileBagBtn').focus();
-    }
-
-    function closeMobileBag() {
-      document.getElementById('bagPanel').classList.remove('mobile-open');
-      document.getElementById('mobileViewBagBtn').focus();
-    }
-
-    function focusBag() {
-      const bagPanel = document.getElementById('bagPanel');
-      bagPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
 
     function fillChatSample(text) {
@@ -1539,7 +1633,7 @@
       if (e.key === 'Escape') {
         if (!document.getElementById('receiptBackdrop').hidden) closeReceiptModal();
         else if (!document.getElementById('assistantBackdrop').hidden) closeAssistant();
-        else if (document.getElementById('bagPanel').classList.contains('mobile-open')) closeMobileBag();
+        else if (!document.getElementById('bagBackdrop').hidden) closeBag();
       }
     });
 
