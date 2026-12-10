@@ -355,7 +355,8 @@
             <form class="inline-form" onsubmit="return markOrdered(event, '${esc(dr.draft_id)}')">
               <input type="number" min="1" name="qty" value="${dr.suggested_qty}" />
               <button type="submit" class="btn btn-primary">Mark Ordered</button>
-            </form>`;
+            </form>
+            ${dr.inventree_line_id ? '' : `<button type="button" class="btn" data-inventree-draft="${esc(dr.draft_id)}">${dr.inventree_reference ? 'Retry InvenTree Export' : 'Export to InvenTree'}</button>`}`;
         } else if (dr.status === 'ordered') {
           actionHtml = `
             <form class="inline-form" onsubmit="return receiveOrder(event, '${esc(dr.draft_id)}')">
@@ -363,12 +364,16 @@
               <button type="submit" class="btn btn-primary">Receive Stock</button>
             </form>`;
         }
+        const exportDetails = dr.inventree_reference
+          ? `<br><span class="muted">InvenTree ${esc(dr.inventree_reference)}${dr.inventree_order_id ? ` · PO #${esc(dr.inventree_order_id)}` : ''}
+             · ${dr.inventree_line_id ? `Qty ${esc(dr.inventree_quantity)}` : 'Export incomplete'}</span>`
+          : '';
         return `
           <tr>
             <td><strong>${esc(dr.draft_id)}</strong><br><span class="muted">${esc(dr.created_at)}</span></td>
             <td>${esc(dr.product_name)}<br><span class="muted">${esc(dr.sku)}</span></td>
             <td>Sug: ${dr.suggested_qty} / Ord: ${dr.ordered_qty} / Rec: ${dr.received_qty}</td>
-            <td><span class="badge ${badgeClass}">${esc(dr.status)}</span></td>
+            <td><span class="badge ${badgeClass}">${dr.status === 'draft_pending_approval' || dr.status === 'draft' ? 'Draft' : esc(dr.status)}</span>${exportDetails}</td>
             <td><span class="muted">${esc((dr.message || '').slice(0, 110))}</span></td>
             <td>${actionHtml}</td>
           </tr>
@@ -402,6 +407,27 @@
       }
       renderDashboard(res.data);
     }
+
+    document.getElementById('drafts-body').addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-inventree-draft]');
+      if (!button || button.disabled) return;
+      button.disabled = true;
+      try {
+        const draftId = encodeURIComponent(button.dataset.inventreeDraft);
+        const res = await apiJson(`/api/owner/orders/${draftId}/export`, { method: 'POST' });
+        if (!res.ok) {
+          await loadDashboard();
+          if (res.status !== 401) showBanner(res.data.message || 'InvenTree export failed. Try again.', 'error');
+          return;
+        }
+        renderDashboard(res.data.dashboard);
+        showBanner(`Exported pending InvenTree PO #${res.data.export.inventree_order_id} (${res.data.export.inventree_reference}).`);
+      } catch {
+        showBanner('Could not confirm the InvenTree export. Retry to check its status.', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
 
     loginForm.addEventListener('submit', async (e) => {
       e.preventDefault();

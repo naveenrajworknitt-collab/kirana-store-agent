@@ -189,6 +189,7 @@ async def test_owner_routes_require_auth_and_end_to_end_procurement(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("KIRANA_OWNER_TOKEN", "test-owner-secret-token")
+    monkeypatch.delenv("KIRANA_INVENTREE_TOKEN", raising=False)
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     app = create_app(db_path=db_path, drafts_dir=drafts_dir)
@@ -202,6 +203,8 @@ async def test_owner_routes_require_auth_and_end_to_end_procurement(
             assert (await owner_client.post("/api/owner/drafts", json={"sku": "maggi_70g"})).status_code == 401
             assert (await owner_client.post("/api/owner/adjust", json={"sku": "maggi_70g", "qty_delta": 1})).status_code == 401
             assert (await owner_client.post("/api/owner/demo-history")).status_code == 401
+
+            assert (await owner_client.post("/api/owner/orders/example/export")).status_code == 401
 
             bad_login = await owner_client.post("/api/owner/login", json={"token": "wrong-token"})
             assert bad_login.status_code == 401
@@ -246,6 +249,10 @@ async def test_owner_routes_require_auth_and_end_to_end_procurement(
             assert d2.status_code == 200
             assert d2.json()["draft"]["draft_id"] == draft_id
             assert d2.json()["draft"]["reused_existing"] is True
+
+            export = await owner_client.post(f"/api/owner/orders/{draft_id}/export")
+            assert export.status_code == 503
+            assert export.json()["error"] == "INVENTREE_CONFIG"
 
             ordered = await owner_client.post(
                 f"/api/owner/orders/{draft_id}/order",

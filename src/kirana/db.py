@@ -117,6 +117,18 @@ def init_schema(conn: sqlite3.Connection) -> None:
             created_at TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS inventree_exports (
+            draft_id TEXT PRIMARY KEY REFERENCES supplier_drafts(draft_id) ON DELETE CASCADE,
+            reference TEXT NOT NULL UNIQUE,
+            server_url TEXT NOT NULL,
+            company_id INTEGER NOT NULL,
+            supplier_part_id INTEGER NOT NULL,
+            quantity INTEGER NOT NULL CHECK(quantity > 0),
+            order_id INTEGER,
+            line_id INTEGER,
+            post_pending INTEGER NOT NULL DEFAULT 0 CHECK(post_pending IN (0, 1))
+        );
+
         CREATE INDEX IF NOT EXISTS idx_stock_movements_sku_created
             ON stock_movements(sku, created_at);
 

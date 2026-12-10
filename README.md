@@ -42,7 +42,7 @@ KiranaAgent (src/kirana/agent.py)
 | `inventory` (`inventory_server.py`) | `inventory:read` | `search_products`, `get_product`, `suggest_substitutes`, `check_low_stock` | `kirana://inventory/catalog` |
 | `customer_history` (`customer_server.py`) | `customer:read` (read-only) | `get_customer_profile`, `get_last_ordered_by_category` | `kirana://customers/{customer_id}/history` |
 | `billing` (`billing_server.py`) | `billing:quote`, `billing:checkout` | `create_quote`, `checkout_order` | `kirana://billing/orders/{order_id}` |
-| `supplier_comms` (`supplier_server.py`) | `supplier:read`, `supplier:draft` | `generate_restock_draft`, `list_restock_drafts` | `kirana://supplier/drafts` |
+| `supplier_comms` (`supplier_server.py`) | `supplier:read`, `supplier:draft`, `supplier:export` | `generate_restock_draft`, `list_restock_drafts`, `export_draft_to_inventree` | `kirana://supplier/drafts` |
 
 ### External Tools & Libraries Used
 - **Runtime & SDKs:** Python 3.12 (`.venv` via `uv`), `mcp` (`2.3.0`), `httpx`, `pydantic`, `rich`, `starlette`, `uvicorn`, `sqlite3`
@@ -108,7 +108,48 @@ gitleaks git --no-banner -v
 
 ---
 
-## 5. Verified Results
+## 5. Optional InvenTree purchase-order export
+
+In **/owner**, use **Export to InvenTree** on a pending supplier draft. The export creates a pending purchase order and a line for the saved draft quantity. The draft row shows the InvenTree reference, order ID, and exported quantity. Use **Mark Ordered** separately when you confirm the order locally. SQLite owns shop stock, checkout, the inventory ledger, and recommendations. Export calls only the InvenTree purchase-order API and does not send supplier messages.
+
+### Run InvenTree locally with Docker
+
+1. In a directory outside Kirana, download the `docker-compose.yml`, `.env`, and `Caddyfile` for your chosen InvenTree release. In InvenTree's `.env`, set `INVENTREE_SITE_URL` to your local URL, set `INVENTREE_HTTP_PORT` if needed, and choose a disposable data directory via `INVENTREE_EXT_VOLUME`. For a local-only demo, bind the proxy's published port to loopback. [InvenTree Docker installation](https://docs.inventree.org/en/stable/start/docker_install/)
+2. From that directory, run the official initialization and start commands:
+
+   ```bash
+   docker compose run --rm inventree-server invoke update
+   docker compose run --rm inventree-server invoke superuser
+   docker compose up -d
+   ```
+
+3. Sign into InvenTree. Create one test company marked as a supplier, one active purchasable Maggi 70g part representing a single packet, and a **supplier part** linking that part to the test supplier. Record the company ID and the supplier-part ID. The supplier-part ID is the record at `/api/company/part/{id}/`.
+4. Create an API token for an account with permission to view the supplier part and list and add purchase orders and their line items. Open the installed instance's `/api-doc/` and check `GET /api/company/part/{id}/`, `GET/POST /api/order/po/`, and `GET/POST /api/order/po-line/`. Confirm the order accepts a custom `reference` and starts Pending, and the line takes `order`, supplier `part`, `quantity`, `reference`, and `merge_items`. [InvenTree REST API and authentication](https://docs.inventree.org/en/stable/api/)
+5. In the test instance's purchasing settings, set **Purchase Order Reference Pattern** to `KIRANA-DRAFT-{ref}`. Kirana writes `KIRANA-<draft_id>` into the purchase order's Reference field, so a restrictive pattern such as the default `PO-{ref:04d}` rejects the export. This setting also controls how InvenTree generates references for other new purchase orders on that instance.
+
+### Configure and use Kirana
+
+Set these variables in the backend process environment before starting `kirana-web`. Replace the example IDs with your own. Enter secrets interactively or inject them from your environment manager.
+
+```bash
+export KIRANA_INVENTREE_URL=http://127.0.0.1:1337
+read -rsp 'InvenTree API token: ' KIRANA_INVENTREE_TOKEN; printf '\n'
+export KIRANA_INVENTREE_TOKEN
+export KIRANA_INVENTREE_SKU_MAP='{"maggi_70g":{"supplier_id":"sup_nestle","company_id":7,"supplier_part_id":12}}'
+read -rsp 'Kirana owner token: ' KIRANA_OWNER_TOKEN; printf '\n'
+export KIRANA_OWNER_TOKEN
+.venv/bin/kirana-web
+```
+
+Each SKU entry binds the saved Kirana supplier ID to a specific InvenTree supplier company and supplier part. Keep credentials out of Git. The local demo runs with the InvenTree variables unset. For a synthetic 24-packet check, use **Load Synthetic Demo History (28d)** on a disposable Kirana database, create the Maggi draft, and export it from **/owner**.
+
+An incomplete export can be retried from the same draft. Kirana reconciles the exact `KIRANA-<draft_id>` order reference and its `-LINE` item reference, using the quantity recorded when export started. If a write times out and its record stays absent, verify the request has finished on the InvenTree server before manually creating the missing pending order or line with the same reference, supplier part, and quantity. Then retry in Kirana to link it. Keep the original server and mapping in place while completing the export.
+
+Mocked API tests are in `tests/test_inventree.py`. The owner-route authentication check runs in `tests/test_web.py`. A separate live check used InvenTree 1.7.5 (API 570) and its installed `/api-doc/` schema. The 24-packet synthetic draft produced one pending purchase order and one line across concurrent requests and a repeat export.
+
+---
+
+## 6. Verified Results
 
 - **Automated Test Suite (`.venv/bin/pytest -v`):** **11 passed** across:
   - `tests/test_db_and_security.py` (3 tests: seed dataset, prompt-injection detection, HMAC scope tokens)

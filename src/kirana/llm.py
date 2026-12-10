@@ -105,6 +105,18 @@ def _deterministic_rule_hints(user_text: str, state: str) -> ParsedTurn | None:
         if tokens & {"haan", "ha", "yes", "confirm", "ok", "okay"} or "kar do" in clean or "theek hai" in clean:
             return ParsedTurn(intent="confirm_order", source="rule-guard")
 
+    # A completed order can be replayed. Match the whole reply so a new order
+    # starting with an acknowledgment still goes through product parsing.
+    if state == "COMPLETED" and (
+        clean in {"haan", "ha", "yes", "ok", "okay"}
+        or re.fullmatch(
+            r"(?:(?:haan|ha|yes|ok|okay)\s+)?"
+            r"(?:confirm(?:\s+kar\s+do)?|(?:pack\s+)?kar\s+do|theek\s+hai)",
+            clean,
+        )
+    ):
+        return ParsedTurn(intent="confirm_order", source="rule-guard")
+
     return None
 
 

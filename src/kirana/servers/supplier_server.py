@@ -12,6 +12,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from kirana.db import get_connection, log_audit
+from kirana.inventree import export_pending_draft
 from kirana.security import verify_scope_token
 
 server = MCPServer("supplier_comms", log_level="WARNING")
@@ -20,6 +21,21 @@ server = MCPServer("supplier_comms", log_level="WARNING")
 def _get_drafts_dir() -> Path:
     env_dir = os.environ.get("KIRANA_DRAFTS_DIR", "").strip()
     return Path(env_dir) if env_dir else Path("data/supplier_drafts")
+
+
+@server.tool(description="Export a saved supplier draft to a pending InvenTree purchase order.")
+def export_draft_to_inventree(draft_id: str, scope_token: str | None = None) -> dict[str, Any]:
+    """This owner capability is separate from ordinary supplier draft creation."""
+    if not scope_token or not verify_scope_token(scope_token, "supplier:export"):
+        return {"ok": False, "error": "UNAUTHORIZED_SCOPE", "message": "Missing or invalid supplier:export capability token."}
+    with get_connection() as conn:
+        result = export_pending_draft(conn, draft_id)
+        log_audit(
+            conn, "supplier_comms", "export_draft_to_inventree", "supplier:export",
+            "ok" if result["ok"] else "failed",
+            f"draft_id={draft_id} result={result.get('error', 'exported')}",
+        )
+    return result
 
 
 @server.tool(

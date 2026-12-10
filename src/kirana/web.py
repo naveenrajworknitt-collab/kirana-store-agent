@@ -255,11 +255,14 @@ def create_app(
                 dict(r)
                 for r in conn.execute(
                     """
-                    SELECT draft_id, supplier_id, sku, product_name, current_stock,
-                           suggested_qty, ordered_qty, received_qty, status, file_path,
-                           message, created_at, ordered_at, received_at
-                    FROM supplier_drafts
-                    ORDER BY created_at DESC;
+                    SELECT d.draft_id, d.supplier_id, d.sku, d.product_name, d.current_stock,
+                           d.suggested_qty, d.ordered_qty, d.received_qty, d.status, d.file_path,
+                           d.message, d.created_at, d.ordered_at, d.received_at,
+                           e.reference AS inventree_reference, e.order_id AS inventree_order_id,
+                           e.line_id AS inventree_line_id, e.quantity AS inventree_quantity
+                    FROM supplier_drafts d
+                    LEFT JOIN inventree_exports e ON e.draft_id = d.draft_id
+                    ORDER BY d.created_at DESC;
                     """
                 ).fetchall()
             ]
@@ -374,6 +377,30 @@ def create_app(
         dashboard = await _build_owner_dashboard_payload(request)
         return JSONResponse({"ok": True, "order": result, "dashboard": dashboard})
 
+    async def owner_export_order(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        hub: KiranaMCPHub = request.app.state.hub
+        result = await hub.call_tool(
+            "supplier_comms",
+            "export_draft_to_inventree",
+            {
+                "draft_id": request.path_params["draft_id"],
+                "scope_token": hub.issue_token("supplier:export"),
+            },
+        )
+        if not result.get("ok"):
+            status_code = {
+                "UNKNOWN_DRAFT": 404,
+                "DRAFT_NOT_PENDING": 409,
+                "INVENTREE_CONFIG": 503,
+                "INVENTREE_MAPPING": 422,
+                "INVENTREE_CONFLICT": 409,
+            }.get(result.get("error"), 502)
+            return JSONResponse(result, status_code=status_code)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "export": result, "dashboard": dashboard})
+
     async def owner_receive_order(request: Request) -> JSONResponse:
         if not _is_owner_authenticated(request):
             return _unauthorized_owner()
@@ -472,6 +499,7 @@ def create_app(
             Route("/api/owner/dashboard", owner_dashboard, methods=["GET"]),
             Route("/api/owner/drafts", owner_create_draft, methods=["POST"]),
             Route("/api/owner/orders/{draft_id}/order", owner_mark_ordered, methods=["POST"]),
+            Route("/api/owner/orders/{draft_id}/export", owner_export_order, methods=["POST"]),
             Route("/api/owner/orders/{draft_id}/receive", owner_receive_order, methods=["POST"]),
             Route("/api/owner/adjust", owner_adjust_stock, methods=["POST"]),
             Route("/api/owner/demo-history", owner_load_demo_history, methods=["POST"]),

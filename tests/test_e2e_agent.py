@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from pathlib import Path
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from kirana.agent import KiranaAgent
@@ -10,7 +12,10 @@ from kirana.mcp_hub import KiranaMCPHub
 
 
 @pytest.mark.asyncio
-async def test_e2e_hinglish_demo_with_substitute_low_stock_supplier_and_idempotency(tmp_path: Path) -> None:
+async def test_e2e_hinglish_demo_with_substitute_low_stock_supplier_and_idempotency(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(httpx.AsyncClient, "post", AsyncMock(side_effect=httpx.ConnectError("Ollama unavailable")))
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     seed_database(db_path, reset=True)
@@ -45,6 +50,12 @@ async def test_e2e_hinglish_demo_with_substitute_low_stock_supplier_and_idempote
         t5 = await agent.handle_message("Haan confirm kar do")
         assert t5.order is not None
         assert t5.order["already_processed"] is True
+        assert t5.order["order_id"] == t4.order["order_id"]
+
+        new_order = await agent.handle_message("Haan 1 Maggi")
+        assert new_order.state == "AWAITING_CONFIRMATION"
+        assert new_order.quote is not None
+        assert new_order.quote["total_amount"] == 14.0
 
         called_tools = [(r.server, r.tool) for r in hub.trace]
         assert ("customer_history", "get_last_ordered_by_category") in called_tools

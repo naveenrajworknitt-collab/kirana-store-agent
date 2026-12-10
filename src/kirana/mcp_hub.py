@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sys
 import time
@@ -14,6 +15,7 @@ from typing import Any
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
+from kirana.inventree import INVENTREE_ENV
 from kirana.security import issue_scope_token, redact_sensitive
 
 
@@ -80,10 +82,13 @@ class KiranaMCPHub:
         }
         try:
             for server_name, module_name in SERVER_MODULES.items():
+                env = dict(child_env)
+                if server_name == "supplier_comms":
+                    env.update({key: os.environ[key] for key in INVENTREE_ENV if key in os.environ})
                 params = StdioServerParameters(
                     command=sys.executable,
                     args=["-m", module_name],
-                    env=child_env,
+                    env=env,
                 )
                 read, write = await self._stack.enter_async_context(stdio_client(params))
                 session = await self._stack.enter_async_context(ClientSession(read, write))
