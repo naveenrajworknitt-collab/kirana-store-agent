@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import httpx
 import pytest
 
+from kirana.db import get_connection
 from kirana.web import create_app
 
 
 @pytest.mark.asyncio
-async def test_web_ui_smoke_and_reset(tmp_path: Path) -> None:
+async def test_customer_storefront_ui_catalog_search_and_owner_auth(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KIRANA_OWNER_TOKEN", "owner-secret-test")
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     app = create_app(db_path=db_path, drafts_dir=drafts_dir)
@@ -19,40 +24,73 @@ async def test_web_ui_smoke_and_reset(tmp_path: Path) -> None:
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
             home = await client.get("/")
             assert home.status_code == 200
-            assert "Kirana Store" in home.text
-            assert "Tool activity" in home.text
-            assert "ORDER CONFIRMED" in home.text
-            assert "PAID & CONFIRMED" not in home.text
+            html_lower = home.text.lower()
+            assert "shop groceries" in html_lower
+            assert "ask for groceries" in html_lower
+            assert "view bag" in html_lower
+            assert "place order" in html_lower
+            assert "view receipt" in html_lower
+            assert "checking availability" in html_lower
 
-            state = await client.get("/api/state")
-            assert state.status_code == 200
-            payload = state.json()
-            assert set(payload["discovered_tools"].keys()) == {
-                "inventory",
-                "customer_history",
-                "billing",
-                "supplier_comms",
-            }
-            assert payload["quote"] is None
-            assert payload["last_order"] is None
-            assert payload["drafts"] == []
-            assert any(p["sku"] == "parle_g_100g" and p["sold_out"] is True for p in payload["customer"]["past_purchases"])
+            for forbidden in (
+                "judge",
+                "ollama",
+                "qwen",
+                "sqlite",
+                "mcp",
+                "tool activity",
+                "supplier draft",
+                "awaiting_",
+                "paid & confirmed",
+            ):
+                assert forbidden not in html_lower, f"Forbidden customer UI string found: {forbidden}"
 
-            chat_res = await client.post("/api/chat", json={"message": "Bhaiya, woh wala biscuit jo pichli baar liya tha."})
-            assert chat_res.status_code == 200
-            chat_json = chat_res.json()
-            assert chat_json["state"] == "AWAITING_SUBSTITUTE"
-            assert "Good Day" in chat_json["reply"]
-            assert chat_json["substitute"]["requested_sku"] == "parle_g_100g"
-            assert chat_json["substitute"]["substitute_sku"] == "good_day_100g"
+            state_res = await client.get("/api/state")
+            assert state_res.status_code == 200
+            state_text = state_res.text.lower()
+            for forbidden_key in (
+                "stock_qty",
+                "reorder_threshold",
+                "discovered_tools",
+                "nlu_source",
+                "mcp_calls",
+                "supplier_drafts",
+                "low_stock",
+            ):
+                assert forbidden_key not in state_text
 
-            reset_res = await client.post("/api/reset")
-            assert reset_res.status_code == 200
-            assert reset_res.json()["ok"] is True
+            payload = state_res.json()
+            assert payload["bag"]["item_count"] == 0
+            assert payload["order_confirmation"] is None
+            by_sku = {p["sku"]: p for p in payload["catalog"]}
+            assert by_sku["maggi_70g"]["image_url"] == "/static/images/maggi_70g.jpg"
+            assert by_sku["tata_salt_1kg"]["image_url"] is None
+            assert by_sku["parle_g_100g"]["in_stock"] is False
+
+            # Static product photo serves cleanly
+            img_res = await client.get("/static/images/maggi_70g.jpg")
+            assert img_res.status_code == 200
+            assert img_res.headers["content-type"].startswith("image/")
+
+            # Alias & category search
+            doodh = (await client.get("/api/catalog?q=doodh")).json()
+            assert {item["sku"] for item in doodh["items"]} == {"amul_milk_500ml", "amul_milk_1l"}
+            noodles = (await client.get("/api/catalog?category=noodles")).json()
+            assert [item["sku"] for item in noodles["items"]] == ["maggi_70g"]
+
+            # Owner diagnostics requires authentication
+            unauth = await client.get("/api/owner/diagnostics")
+            assert unauth.status_code == 401
+            auth = await client.get(
+                "/api/owner/diagnostics",
+                headers={"Authorization": "Bearer owner-secret-test"},
+            )
+            assert auth.status_code == 200
+            assert "mcp_trace" in auth.json()
 
 
 @pytest.mark.asyncio
-async def test_web_ui_clarification_quote_checkout_and_repeat_confirm(tmp_path: Path) -> None:
+async def test_unified_bag_hinglish_substitute_checkout_and_repeat_confirm(tmp_path: Path) -> None:
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     app = create_app(db_path=db_path, drafts_dir=drafts_dir)
@@ -60,46 +98,83 @@ async def test_web_ui_clarification_quote_checkout_and_repeat_confirm(tmp_path: 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
-            # 1. Ambiguous biscuit query -> clarification options expose name, size, price
-            biscuit_turn = await client.post("/api/chat", json={"message": "ek biscuit dena"})
-            assert biscuit_turn.status_code == 200
-            biscuit_data = biscuit_turn.json()
-            assert biscuit_data["state"] == "AWAITING_CLARIFICATION"
-            opts = biscuit_data["clarification"]["options"]
-            assert len(opts) == 2
-            assert all("name" in o and "size" in o and "unit_price" in o for o in opts)
+            # 1. Add Maggi from Shop catalog
+            add_maggi = await client.post("/api/bag/item", json={"sku": "maggi_70g", "delta": 1})
+            assert add_maggi.status_code == 200
+            assert add_maggi.json()["bag"]["total_amount"] == 14.0
 
-            # Reset before full Hinglish demo flow
-            await client.post("/api/reset")
-
-            # 2. Full Hinglish demo flow
-            t1 = (await client.post("/api/chat", json={"message": "Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha."})).json()
-            assert t1["state"] == "AWAITING_CLARIFICATION"
-            milk_500 = next(o for o in t1["clarification"]["options"] if "500ml" in o["name"])
+            # 2. Open Hinglish assistant for milk + "same biscuit as last time"
+            t1 = (
+                await client.post(
+                    "/api/chat",
+                    json={"message": "ek doodh, aur woh wala biscuit jo pichli baar liya tha"},
+                )
+            ).json()
+            clar = t1["state"]["assistant"]["clarification"]
+            assert clar is not None
+            assert len(clar["options"]) == 2
+            milk_500 = next(o for o in clar["options"] if "500ml" in o["pack_size"])
 
             t2 = (await client.post("/api/chat", json={"message": milk_500["reply_value"]})).json()
-            assert t2["state"] == "AWAITING_SUBSTITUTE"
-            assert t2["substitute"]["substitute_sku"] == "good_day_100g"
+            assert "sold out" in t2["reply"].lower()
+            sub = t2["state"]["assistant"]["substitute"]
+            assert sub is not None
+            assert sub["requested_sku"] == "parle_g_100g"
+            assert sub["substitute_sku"] == "good_day_100g"
 
             t3 = (await client.post("/api/chat", json={"message": "Haan, Good Day de do"})).json()
-            assert t3["state"] == "AWAITING_CONFIRMATION"
-            assert t3["quote"]["total_amount"] == 76.0
-            assert t3["last_order"] is None
+            bag_skus = {i["sku"]: i["quantity"] for i in t3["state"]["bag"]["items"]}
+            assert bag_skus == {"maggi_70g": 1, "amul_milk_500ml": 1, "good_day_100g": 1}
+            assert t3["state"]["bag"]["total_amount"] == 62.0
 
-            t4 = (await client.post("/api/chat", json={"message": "Haan confirm kar do"})).json()
-            assert t4["state"] == "COMPLETED"
-            assert t4["order"]["already_processed"] is False
-            assert t4["order"]["total_amount"] == 76.0
-            assert len(t4["supplier_drafts"]) == 1
+            # 3. Increment Maggi via catalog stepper -> unified bag updates to 2 Maggi (Rs 76)
+            inc_maggi = (await client.post("/api/bag/item", json={"sku": "maggi_70g", "delta": 1})).json()
+            assert inc_maggi["bag"]["total_amount"] == 76.0
 
-            # 3. Repeat confirmation does NOT deduct stock twice
-            t5 = (await client.post("/api/chat", json={"message": "Haan confirm kar do"})).json()
-            assert t5["order"]["already_processed"] is True
+            # 4. Place order atomically
+            co1 = (await client.post("/api/bag/checkout", json={})).json()
+            assert co1["ok"] is True
+            assert co1["order"]["already_processed"] is False
+            assert co1["order"]["total_amount"] == 76.0
+            assert "remaining_stock" not in json.dumps(co1)
 
-            state = (await client.get("/api/state")).json()
-            stock_by_sku = {p["sku"]: p["stock_qty"] for p in state["inventory"]}
-            assert stock_by_sku["maggi_70g"] == 4
-            assert stock_by_sku["amul_milk_500ml"] == 11
-            assert stock_by_sku["good_day_100g"] == 9
-            assert stock_by_sku["parle_g_100g"] == 0
-            assert len(state["drafts"]) == 1
+            # 5. Repeat confirmation does NOT deduct stock twice
+            co2 = (await client.post("/api/bag/checkout", json={})).json()
+            assert co2["ok"] is True
+            assert co2["order"]["already_processed"] is True
+            assert co2["order"]["order_id"] == co1["order"]["order_id"]
+
+    with get_connection(db_path) as conn:
+        stocks = {
+            r["sku"]: r["stock_qty"]
+            for r in conn.execute("SELECT sku, stock_qty FROM products;").fetchall()
+        }
+        assert stocks["maggi_70g"] == 4
+        assert stocks["amul_milk_500ml"] == 11
+        assert stocks["good_day_100g"] == 9
+        assert stocks["parle_g_100g"] == 0
+
+
+@pytest.mark.asyncio
+async def test_independent_shopper_sessions(tmp_path: Path) -> None:
+    db_path = tmp_path / "kirana.db"
+    drafts_dir = tmp_path / "drafts"
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as shopper_a:
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as shopper_b:
+                await shopper_a.post("/api/bag/item", json={"sku": "maggi_70g", "delta": 1})
+                await shopper_a.post("/api/chat", json={"message": "ek doodh"})
+
+                state_a = (await shopper_a.get("/api/state")).json()
+                state_b = (await shopper_b.get("/api/state")).json()
+
+                assert state_a["bag"]["item_count"] == 1
+                assert len(state_a["assistant"]["messages"]) == 2
+                assert state_a["assistant"]["clarification"] is not None
+
+                assert state_b["bag"]["item_count"] == 0
+                assert state_b["assistant"]["messages"] == []
+                assert state_b["assistant"]["clarification"] is None

@@ -1,0 +1,1551 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Apna Kirana — Fresh Neighborhood Groceries</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%230F4C3A'%3E%3Crect width='24' height='24' rx='6'/%3E%3Cpath d='M6 9l1.2-4h9.6L18 9v10H6V9z' fill='%23FAF7F2'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #FAF7F2;
+      --surface: #FFFFFF;
+      --surface-warm: #F3EDE2;
+      --ink: #17231E;
+      --muted: #56665E;
+      --primary: #0F4C3A;
+      --primary-hover: #0B3A2C;
+      --primary-soft: #E8F3EE;
+      --accent: #C2591B;
+      --accent-soft: #FEF3E7;
+      --danger: #B42318;
+      --danger-soft: #FEF3F2;
+      --border: #E2DACB;
+      --ring: #0F4C3A;
+      --shadow-sm: 0 1px 2px rgba(23, 35, 30, 0.06);
+      --shadow-md: 0 10px 28px rgba(23, 35, 30, 0.08);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { scroll-padding-bottom: 96px; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--ring);
+      outline-offset: 2px;
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* Storefront Header */
+    header.store-header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 247, 242, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      text-decoration: none;
+      color: inherit;
+    }
+    .brand-mark {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: var(--primary);
+      color: #FAF7F2;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .brand-name {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      color: var(--primary);
+    }
+    .brand-tag {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .header-cta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #FAF7F2;
+      border: 1px solid var(--primary);
+      border-radius: 10px;
+      padding: 10px 16px;
+      min-height: 44px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+
+    .btn-outline {
+      background: var(--surface);
+      color: var(--primary);
+      border: 1.5px solid var(--primary);
+      border-radius: 10px;
+      padding: 9px 14px;
+      min-height: 44px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-outline:hover:not(:disabled) { background: var(--primary-soft); }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      min-height: 36px;
+      font-weight: 600;
+      font-size: 0.82rem;
+    }
+    .btn-ghost:hover:not(:disabled) { background: var(--surface-warm); color: var(--ink); }
+
+    /* Main Store Layout */
+    main.store-shell {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 20px 36px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.85fr);
+      gap: 24px;
+      align-items: start;
+    }
+
+    .shop-column { min-width: 0; }
+
+    /* Search & Category Toolbar */
+    .shop-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .search-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      color: var(--muted);
+      pointer-events: none;
+      display: flex;
+    }
+    .search-input {
+      width: 100%;
+      min-height: 48px;
+      padding: 12px 42px 12px 42px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.96rem;
+      box-shadow: var(--shadow-sm);
+    }
+    .search-input:focus { border-color: var(--primary); }
+    .clear-search-btn {
+      position: absolute;
+      right: 10px;
+      background: var(--surface-warm);
+      color: var(--ink);
+      border: none;
+      border-radius: 999px;
+      width: 28px;
+      height: 28px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .category-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .cat-pill {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 14px;
+      min-height: 38px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .cat-pill[aria-pressed="true"] {
+      background: var(--primary);
+      color: #FAF7F2;
+      border-color: var(--primary);
+    }
+    .cat-pill:hover:not([aria-pressed="true"]) {
+      background: var(--surface-warm);
+    }
+
+    .section-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .section-meta h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      letter-spacing: -0.01em;
+    }
+    .results-count {
+      font-size: 0.84rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* Product Cards Grid */
+    .product-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+      gap: 14px;
+    }
+    .product-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      transition: box-shadow 160ms ease, transform 160ms ease;
+    }
+    .product-card:hover {
+      box-shadow: var(--shadow-md);
+    }
+    .product-media {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      background: #FAF7F0;
+      border-bottom: 1px solid #EFE8DA;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .product-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .media-fallback {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(145deg, #F5EFE4 0%, #EAE1D0 100%);
+      color: #6B6253;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 12px;
+      text-align: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .sold-out-pill {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      background: var(--danger);
+      color: #FFFFFF;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 4px 8px;
+      border-radius: 999px;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+    }
+    .product-body {
+      padding: 12px 13px 14px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 6px;
+    }
+    .product-brand {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .product-name {
+      margin: 0;
+      font-size: 0.95rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+    .product-pack {
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .product-footer {
+      margin-top: auto;
+      padding-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .price-tag {
+      font-size: 1.02rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+    }
+
+    .add-btn {
+      background: var(--primary-soft);
+      color: var(--primary);
+      border: 1.5px solid var(--primary);
+      border-radius: 9px;
+      padding: 7px 14px;
+      min-height: 38px;
+      min-width: 78px;
+      font-weight: 800;
+      font-size: 0.86rem;
+    }
+    .add-btn:hover:not(:disabled) {
+      background: var(--primary);
+      color: #FAF7F2;
+    }
+    .add-btn.sold-out-btn {
+      background: var(--surface-warm);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    .stepper {
+      display: inline-flex;
+      align-items: center;
+      background: var(--primary);
+      color: #FAF7F2;
+      border-radius: 9px;
+      overflow: hidden;
+      min-height: 38px;
+    }
+    .stepper button {
+      background: transparent;
+      color: #FAF7F2;
+      border: none;
+      width: 32px;
+      height: 38px;
+      font-size: 1rem;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+    }
+    .stepper button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+    }
+    .stepper span {
+      min-width: 24px;
+      text-align: center;
+      font-size: 0.88rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .empty-catalog {
+      background: var(--surface);
+      border: 1px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 18px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    /* Desktop Bag Panel */
+    aside.bag-panel {
+      position: sticky;
+      top: 84px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-md);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-width: 0;
+    }
+    .bag-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .bag-header h2 {
+      margin: 0;
+      font-size: 1.06rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .bag-count-badge {
+      background: var(--primary-soft);
+      color: var(--primary);
+      font-size: 0.76rem;
+      font-weight: 800;
+      padding: 4px 9px;
+      border-radius: 999px;
+    }
+
+    .bag-items {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 330px;
+      overflow-y: auto;
+    }
+    .bag-row {
+      display: grid;
+      grid-template-columns: 44px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #F0E9DC;
+    }
+    .bag-thumb {
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--surface-warm);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+    }
+    .bag-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .bag-item-info { min-width: 0; }
+    .bag-item-name {
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--ink);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bag-item-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+    }
+    .bag-item-controls {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 4px;
+    }
+    .bag-line-total {
+      font-weight: 800;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .bag-mini-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .stepper.mini { min-height: 30px; border-radius: 7px; }
+    .stepper.mini button { width: 26px; height: 30px; font-size: 0.9rem; }
+    .stepper.mini span { min-width: 20px; font-size: 0.8rem; }
+    .remove-link {
+      background: transparent;
+      border: none;
+      color: var(--danger);
+      font-size: 0.74rem;
+      font-weight: 700;
+      padding: 4px 6px;
+    }
+
+    .bag-summary {
+      border-top: 1.5px dashed var(--border);
+      padding-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bag-total-line {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-weight: 800;
+      font-size: 1.05rem;
+    }
+    .bag-total-amt {
+      font-size: 1.28rem;
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .order-confirmed-card {
+      background: var(--primary-soft);
+      border: 1px solid #A7D7C5;
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .order-confirmed-card strong {
+      color: var(--primary);
+      font-size: 0.98rem;
+    }
+    .order-confirmed-sub {
+      font-size: 0.84rem;
+      color: var(--ink);
+    }
+
+    .alert-box {
+      background: var(--danger-soft);
+      border: 1px solid #FECDCA;
+      color: var(--danger);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+    }
+
+    /* Hinglish Assistant Drawer & Receipt Modal */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(18, 28, 24, 0.48);
+      z-index: 40;
+      display: flex;
+      justify-content: flex-end;
+    }
+    .backdrop.centered {
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .drawer {
+      width: min(480px, 100%);
+      height: 100%;
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      box-shadow: -8px 0 32px rgba(0, 0, 0, 0.18);
+    }
+    .modal-card {
+      width: min(460px, 100%);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-md);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .drawer-head {
+      padding: 16px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--bg);
+    }
+    .drawer-head h2 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .drawer-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .sample-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .sample-chip {
+      background: var(--surface-warm);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-align: left;
+    }
+    .sample-chip:hover:not(:disabled) {
+      background: var(--primary-soft);
+      border-color: var(--primary);
+    }
+
+    .chat-messages {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .bubble {
+      padding: 10px 13px;
+      border-radius: 12px;
+      font-size: 0.9rem;
+      white-space: pre-wrap;
+      max-width: 90%;
+    }
+    .bubble.user {
+      background: var(--primary);
+      color: #FAF7F2;
+      align-self: flex-end;
+      border-bottom-right-radius: 4px;
+    }
+    .bubble.assistant {
+      background: var(--surface-warm);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      align-self: flex-start;
+      border-bottom-left-radius: 4px;
+    }
+
+    .status-banner {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: var(--primary);
+      padding: 8px 12px;
+      background: var(--primary-soft);
+      border-radius: 10px;
+    }
+    .spinner-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: pulse 1.1s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.35; transform: scale(0.9); }
+      50% { opacity: 1; transform: scale(1.2); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner-dot { animation: none; }
+      button, .product-card { transition: none; }
+    }
+
+    /* Tappable Clarification & Substitute Product Cards inside Assistant */
+    .assistant-choices {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      background: #F7F3EA;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .choice-heading {
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .sold-out-callout {
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: var(--danger-soft);
+      border: 1px solid #FECDCA;
+      color: var(--danger);
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .tappable-card {
+      width: 100%;
+      text-align: left;
+      background: var(--surface);
+      border: 1.5px solid var(--primary);
+      border-radius: 11px;
+      padding: 9px 11px;
+      display: grid;
+      grid-template-columns: 48px minmax(0, 1fr) auto;
+      gap: 10px;
+      align-items: center;
+      color: var(--ink);
+    }
+    .tappable-card:hover:not(:disabled) {
+      background: var(--primary-soft);
+    }
+    .tappable-card.sold-out {
+      border-color: var(--border);
+      background: var(--surface-warm);
+      opacity: 0.72;
+    }
+    .tappable-card-price {
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--primary);
+      font-size: 0.92rem;
+    }
+
+    .drawer-footer {
+      padding: 12px 18px calc(14px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .chat-form {
+      display: flex;
+      gap: 8px;
+    }
+    .chat-form input[type="text"] {
+      flex: 1;
+      min-width: 0;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.92rem;
+    }
+
+    /* Receipt Sheet */
+    .receipt-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .receipt-table th {
+      text-align: left;
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      padding: 0 4px 8px;
+      border-bottom: 1.5px dashed var(--border);
+    }
+    .receipt-table td {
+      padding: 8px 4px;
+      border-bottom: 1px solid #F0E9DC;
+    }
+    .num { text-align: right; white-space: nowrap; }
+
+    /* Mobile Sticky View Bag Bar */
+    .mobile-bag-bar {
+      display: none;
+    }
+    .mobile-close-bag {
+      display: none;
+    }
+
+    @media (max-width: 959px) {
+      main.store-shell {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 14px 14px 96px;
+        gap: 16px;
+      }
+      .product-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      .header-bag-btn { display: none; }
+      aside.bag-panel {
+        display: none;
+      }
+      aside.bag-panel.mobile-open {
+        display: flex;
+        position: fixed;
+        inset: 0;
+        top: auto;
+        max-height: 86vh;
+        z-index: 35;
+        border-radius: 18px 18px 0 0;
+        padding-bottom: calc(18px + env(safe-area-inset-bottom));
+      }
+      .mobile-close-bag { display: inline-flex; }
+      .mobile-bag-bar {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 30;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: var(--primary);
+        color: #FAF7F2;
+        padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+        box-shadow: 0 -6px 20px rgba(23, 35, 30, 0.22);
+      }
+      .mobile-bag-meta {
+        display: flex;
+        flex-direction: column;
+      }
+      .mobile-bag-meta small {
+        font-size: 0.74rem;
+        color: #CBE4D6;
+      }
+      .mobile-bag-meta strong {
+        font-size: 1.06rem;
+        font-variant-numeric: tabular-nums;
+      }
+      .mobile-view-bag-btn {
+        background: #FAF7F2;
+        color: var(--primary);
+        border: none;
+        border-radius: 10px;
+        padding: 10px 16px;
+        min-height: 44px;
+        font-weight: 800;
+        font-size: 0.9rem;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="store-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <path d="M16 10a4 4 0 0 1-8 0" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-name">Apna Kirana</h1>
+          <div class="brand-tag">Neighborhood Groceries &middot; Fresh Daily Essentials</div>
+        </div>
+      </div>
+      <div class="header-cta">
+        <button id="askGroceriesBtn" type="button" class="btn-primary" onclick="openAssistant()">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          Ask for groceries
+        </button>
+        <button id="headerBagBtn" type="button" class="btn-outline header-bag-btn" onclick="focusBag()">
+          Bag (<span id="headerBagCount">0</span>) &middot; <span id="headerBagTotal">&#8377;0.00</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="store-shell">
+    <!-- Shop Landing Catalog -->
+    <section class="shop-column" aria-labelledby="shopHeading">
+      <div class="shop-toolbar">
+        <div class="search-wrap">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+          </span>
+          <label for="searchInput" class="sr-only">Search groceries by name, brand, pack size, or Hinglish alias</label>
+          <input id="searchInput" class="search-input" type="search" placeholder="Search Maggi, doodh, biscuits, butter, 500ml..." autocomplete="off" oninput="onSearchInput()" />
+          <button id="clearSearchBtn" type="button" class="clear-search-btn" hidden aria-label="Clear search" onclick="clearSearch()">&times;</button>
+        </div>
+
+        <div id="categoryBar" class="category-bar" role="group" aria-label="Category filters"></div>
+      </div>
+
+      <div class="section-meta">
+        <h2 id="shopHeading">Shop groceries</h2>
+        <span id="resultsCount" class="results-count"></span>
+      </div>
+
+      <div id="catalogAlert" class="alert-box" role="alert" style="margin-bottom:12px;" hidden></div>
+      <div id="productGrid" class="product-grid"></div>
+    </section>
+
+    <!-- Unified Shopper Bag -->
+    <aside id="bagPanel" class="bag-panel" aria-labelledby="bagHeading">
+      <div class="bag-header">
+        <div style="display:flex;align-items:center;gap:8px;">
+          <h2 id="bagHeading">Your bag</h2>
+          <span id="bagCountBadge" class="bag-count-badge">0 items</span>
+        </div>
+        <button id="closeMobileBagBtn" type="button" class="btn-ghost mobile-close-bag" onclick="closeMobileBag()">Close</button>
+      </div>
+
+      <div id="bagAlert" class="alert-box" role="alert" hidden></div>
+      <div id="bagItems" class="bag-items"></div>
+
+      <div id="bagSummary" class="bag-summary" hidden>
+        <div class="bag-total-line">
+          <span>Bag total</span>
+          <span id="bagTotalAmount" class="bag-total-amt">&#8377;0.00</span>
+        </div>
+        <button id="placeOrderBtn" type="button" class="btn-primary" onclick="placeOrder()">Place order</button>
+      </div>
+
+      <div id="orderConfirmedBox" class="order-confirmed-card" hidden>
+        <strong id="orderConfirmedTitle">Order confirmed</strong>
+        <div id="orderConfirmedSub" class="order-confirmed-sub"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+          <button id="viewReceiptBtn" type="button" class="btn-primary" onclick="openReceiptModal()">View receipt</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Mobile Sticky View Bag Bar -->
+  <div id="mobileBagBar" class="mobile-bag-bar" aria-label="Shopping bag summary">
+    <div class="mobile-bag-meta">
+      <small id="mobileBagCount">0 items in bag</small>
+      <strong id="mobileBagTotal">&#8377;0.00</strong>
+    </div>
+    <button id="mobileViewBagBtn" type="button" class="mobile-view-bag-btn" onclick="openMobileBag()">View bag</button>
+  </div>
+
+  <!-- Hinglish Assistant Drawer -->
+  <div id="assistantBackdrop" class="backdrop" hidden onclick="if (event.target === this) closeAssistant()">
+    <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="assistantTitle">
+      <div class="drawer-head">
+        <div>
+          <h2 id="assistantTitle">Ask for groceries</h2>
+          <div class="drawer-sub">Type in Hinglish or English to add items to your bag</div>
+        </div>
+        <button id="closeAssistantBtn" type="button" class="btn-ghost" onclick="closeAssistant()">Close</button>
+      </div>
+
+      <div id="assistantBody" class="drawer-body">
+        <div class="sample-chips">
+          <button type="button" class="sample-chip" onclick="fillChatSample(this.textContent)">ek doodh, aur woh wala biscuit jo pichli baar liya tha</button>
+          <button type="button" class="sample-chip" onclick="fillChatSample(this.textContent)">Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha.</button>
+        </div>
+
+        <div id="chatMessages" class="chat-messages" role="log" aria-live="polite"></div>
+        <div id="assistantChoices"></div>
+
+        <div id="assistantStatus" class="status-banner" role="status" aria-live="polite" hidden>
+          <span class="spinner-dot" aria-hidden="true"></span>
+          <span>Checking availability&hellip;</span>
+        </div>
+        <div id="assistantError" class="alert-box" role="alert" hidden></div>
+      </div>
+
+      <div class="drawer-footer">
+        <form class="chat-form" onsubmit="submitChat(event)">
+          <label for="chatInput" class="sr-only">Ask for groceries in Hinglish or English</label>
+          <input id="chatInput" type="text" placeholder="e.g. ek doodh, 2 Maggi, pichli baar wala biscuit..." autocomplete="off" />
+          <button id="chatSendBtn" type="submit" class="btn-primary">Send</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <!-- On-Demand Receipt Modal -->
+  <div id="receiptBackdrop" class="backdrop centered" hidden onclick="if (event.target === this) closeReceiptModal()">
+    <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+        <div>
+          <h2 id="receiptModalTitle" style="margin:0;color:var(--primary);font-size:1.1rem;">Order Receipt</h2>
+          <div id="receiptOrderMeta" style="font-size:0.82rem;color:var(--muted);"></div>
+        </div>
+        <button id="closeReceiptBtn" type="button" class="btn-ghost" onclick="closeReceiptModal()">Close</button>
+      </div>
+      <div id="receiptModalBody"></div>
+    </section>
+  </div>
+
+  <script>
+    const FALLBACK_SVG = `
+      <div class="media-fallback" aria-hidden="true">
+        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+          <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+        <span>Fresh Grocery</span>
+      </div>`;
+
+    let appState = {
+      catalog: [],
+      categories: [],
+      bag: { items: [], item_count: 0, total_amount: 0 },
+      assistant: { messages: [], status: 'ready', clarification: null, substitute: null },
+      order_confirmation: null,
+    };
+    let activeCategory = 'all';
+    let searchQuery = '';
+    let isAssistantBusy = false;
+    let isBagBusy = false;
+    let lastFocusedBeforeModal = null;
+
+    function formatINR(val) {
+      return '\u20B9' + Number(val || 0).toFixed(2);
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function handleImageFallback(imgEl) {
+      const parent = imgEl.parentElement;
+      if (!parent) return;
+      imgEl.remove();
+      if (!parent.querySelector('.media-fallback')) {
+        parent.insertAdjacentHTML('beforeend', FALLBACK_SVG);
+      }
+    }
+
+    function mediaMarkup(imageUrl, altText) {
+      if (!imageUrl) return FALLBACK_SVG;
+      return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(altText)}" loading="lazy" onerror="handleImageFallback(this)" />`;
+    }
+
+    function bagQtyMap() {
+      const map = new Map();
+      (appState.bag.items || []).forEach(item => map.set(item.sku, item.quantity));
+      return map;
+    }
+
+    function filteredCatalog() {
+      const q = searchQuery.trim().toLowerCase();
+      const tokens = q ? q.split(/\s+/) : [];
+      return (appState.catalog || []).filter(item => {
+        if (activeCategory !== 'all' && item.category !== activeCategory) return false;
+        if (!tokens.length) return true;
+        const hay = [item.name, item.brand, item.pack_size, item.category_label, ...(item.aliases || [])].join(' ').toLowerCase();
+        return tokens.every(tok => hay.includes(tok));
+      });
+    }
+
+    function renderCategories() {
+      const bar = document.getElementById('categoryBar');
+      bar.innerHTML = (appState.categories || []).map(cat => `
+        <button type="button" class="cat-pill" aria-pressed="${activeCategory === cat.id}" onclick="selectCategory('${escapeHtml(cat.id)}')">
+          ${escapeHtml(cat.label)}
+        </button>`).join('');
+    }
+
+    function renderCatalog() {
+      const grid = document.getElementById('productGrid');
+      const items = filteredCatalog();
+      const qtyBySku = bagQtyMap();
+      document.getElementById('resultsCount').textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
+
+      if (!items.length) {
+        grid.innerHTML = `
+          <div class="empty-catalog" style="grid-column:1/-1;">
+            <strong>No matching groceries found.</strong>
+            <div style="margin-top:6px;font-size:0.86rem;">Try searching for Maggi, doodh, biscuits, or clear filters.</div>
+          </div>`;
+        return;
+      }
+
+      grid.innerHTML = items.map(item => {
+        const qty = qtyBySku.get(item.sku) || 0;
+        let actionHtml = '';
+        if (!item.in_stock) {
+          actionHtml = `<button type="button" class="add-btn sold-out-btn" disabled>Sold out</button>`;
+        } else if (qty > 0) {
+          actionHtml = `
+            <div class="stepper" role="group" aria-label="Quantity for ${escapeHtml(item.name)}">
+              <button type="button" aria-label="Decrease ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', -1)">&minus;</button>
+              <span>${qty}</span>
+              <button type="button" aria-label="Increase ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">+</button>
+            </div>`;
+        } else {
+          actionHtml = `<button type="button" class="add-btn" aria-label="Add ${escapeHtml(item.name)} to bag" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">Add</button>`;
+        }
+
+        return `
+          <article class="product-card" data-sku="${escapeHtml(item.sku)}">
+            <div class="product-media">
+              ${mediaMarkup(item.image_url, item.name)}
+              ${item.in_stock ? '' : '<span class="sold-out-pill">Sold out</span>'}
+            </div>
+            <div class="product-body">
+              <div class="product-brand">${escapeHtml(item.brand)}</div>
+              <h3 class="product-name">${escapeHtml(item.name)}</h3>
+              <div class="product-pack">Pack: ${escapeHtml(item.pack_size)}</div>
+              <div class="product-footer">
+                <span class="price-tag">${formatINR(item.price)}</span>
+                ${actionHtml}
+              </div>
+            </div>
+          </article>`;
+      }).join('');
+    }
+
+    function renderBag() {
+      const bag = appState.bag || { items: [], item_count: 0, total_amount: 0 };
+      const count = bag.item_count || 0;
+      const totalStr = formatINR(bag.total_amount || 0);
+
+      document.getElementById('headerBagCount').textContent = String(count);
+      document.getElementById('headerBagTotal').textContent = totalStr;
+      document.getElementById('bagCountBadge').textContent = `${count} ${count === 1 ? 'item' : 'items'}`;
+      document.getElementById('bagTotalAmount').textContent = totalStr;
+      document.getElementById('mobileBagCount').textContent = `${count} ${count === 1 ? 'item' : 'items'} in bag`;
+      document.getElementById('mobileBagTotal').textContent = totalStr;
+
+      const itemsEl = document.getElementById('bagItems');
+      const summaryEl = document.getElementById('bagSummary');
+      const items = bag.items || [];
+
+      if (!items.length) {
+        itemsEl.innerHTML = `<p style="margin:4px 0;color:var(--muted);font-size:0.88rem;">Your bag is empty. Add groceries from the shop or ask in Hinglish.</p>`;
+        summaryEl.hidden = true;
+      } else {
+        summaryEl.hidden = false;
+        itemsEl.innerHTML = items.map(item => `
+          <div class="bag-row" data-bag-sku="${escapeHtml(item.sku)}">
+            <div class="bag-thumb">${mediaMarkup(item.image_url, item.name)}</div>
+            <div class="bag-item-info">
+              <div class="bag-item-name">${escapeHtml(item.name)}</div>
+              <div class="bag-item-sub">${escapeHtml(item.pack_size)} &middot; ${formatINR(item.unit_price)} each</div>
+            </div>
+            <div class="bag-item-controls">
+              <span class="bag-line-total">${formatINR(item.line_total)}</span>
+              <div class="bag-mini-actions">
+                <div class="stepper mini" role="group" aria-label="Bag quantity for ${escapeHtml(item.name)}">
+                  <button type="button" aria-label="Decrease ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', -1)">&minus;</button>
+                  <span>${item.quantity}</span>
+                  <button type="button" aria-label="Increase ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', 1)">+</button>
+                </div>
+                <button type="button" class="remove-link" aria-label="Remove ${escapeHtml(item.name)}" onclick="removeBagItem('${escapeHtml(item.sku)}')">Remove</button>
+              </div>
+            </div>
+          </div>`).join('');
+      }
+
+      const confBox = document.getElementById('orderConfirmedBox');
+      const order = appState.order_confirmation;
+      if (order) {
+        confBox.hidden = false;
+        document.getElementById('orderConfirmedTitle').textContent = order.already_processed
+          ? `Order confirmed (#${order.order_id} already placed)`
+          : 'Order confirmed';
+        document.getElementById('orderConfirmedSub').textContent =
+          `Order #${order.order_id} \u00b7 Total ${formatINR(order.total_amount)}`;
+      } else {
+        confBox.hidden = true;
+      }
+    }
+
+    function renderAssistant() {
+      const assistant = appState.assistant || { messages: [], clarification: null, substitute: null };
+      const msgEl = document.getElementById('chatMessages');
+      const msgs = assistant.messages || [];
+
+      if (!msgs.length) {
+        msgEl.innerHTML = `<div class="bubble assistant">Namaste! Tell me what groceries you need (for example: "ek doodh, aur woh wala biscuit jo pichli baar liya tha").</div>`;
+      } else {
+        msgEl.innerHTML = msgs.map(m =>
+          `<div class="bubble ${m.role === 'user' ? 'user' : 'assistant'}">${escapeHtml(m.text)}</div>`
+        ).join('');
+      }
+
+      const choicesEl = document.getElementById('assistantChoices');
+      choicesEl.innerHTML = '';
+
+      if (assistant.clarification && assistant.clarification.options && assistant.clarification.options.length) {
+        const box = document.createElement('div');
+        box.className = 'assistant-choices';
+        box.innerHTML = `<div class="choice-heading">Choose a product to add to your bag:</div>`;
+        assistant.clarification.options.forEach(opt => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = opt.in_stock ? 'tappable-card' : 'tappable-card sold-out';
+          btn.disabled = !opt.in_stock || isAssistantBusy;
+          btn.innerHTML = `
+            <div class="bag-thumb">${mediaMarkup(opt.image_url, opt.name)}</div>
+            <div>
+              <div style="font-weight:700;font-size:0.9rem;">${escapeHtml(opt.name)}</div>
+              <div style="font-size:0.78rem;color:var(--muted);">Pack: ${escapeHtml(opt.pack_size)}${opt.in_stock ? '' : ' &middot; Sold out'}</div>
+            </div>
+            <span class="tappable-card-price">${formatINR(opt.price)}</span>`;
+          btn.addEventListener('click', () => sendAssistantMessage(opt.reply_value));
+          box.appendChild(btn);
+        });
+        choicesEl.appendChild(box);
+      } else if (assistant.substitute) {
+        const sub = assistant.substitute;
+        const box = document.createElement('div');
+        box.className = 'assistant-choices';
+        box.innerHTML = `
+          <div class="sold-out-callout">
+            <span>${escapeHtml(sub.requested_name)} is sold out</span>
+            <span>Unavailable</span>
+          </div>
+          <div class="choice-heading">Available substitute &mdash; tap to add or skip:</div>
+          <button type="button" class="tappable-card" id="subAcceptCard">
+            <div class="bag-thumb">${mediaMarkup(sub.substitute_image_url, sub.substitute_name)}</div>
+            <div>
+              <div style="font-weight:700;font-size:0.9rem;">${escapeHtml(sub.substitute_name)}</div>
+              <div style="font-size:0.78rem;color:var(--muted);">Pack: ${escapeHtml(sub.substitute_pack_size)} &middot; Tap to add</div>
+            </div>
+            <span class="tappable-card-price">${formatINR(sub.substitute_price)}</span>
+          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-primary" id="subAcceptBtn">Add substitute (${formatINR(sub.substitute_price)})</button>
+            <button type="button" class="btn-outline" id="subDeclineBtn">No thanks, skip</button>
+          </div>`;
+        choicesEl.appendChild(box);
+        document.getElementById('subAcceptCard').addEventListener('click', () => sendAssistantMessage('Haan, Good Day de do'));
+        document.getElementById('subAcceptBtn').addEventListener('click', () => sendAssistantMessage('Haan, Good Day de do'));
+        document.getElementById('subDeclineBtn').addEventListener('click', () => sendAssistantMessage('Nahi, rehne do'));
+      }
+
+      const body = document.getElementById('assistantBody');
+      body.scrollTop = body.scrollHeight;
+    }
+
+    function applyState(next) {
+      appState = next;
+      renderCategories();
+      renderCatalog();
+      renderBag();
+      renderAssistant();
+    }
+
+    async function fetchState() {
+      const res = await fetch('/api/state');
+      if (!res.ok) throw new Error('Unable to load store catalog.');
+      const data = await res.json();
+      applyState(data);
+    }
+
+    function selectCategory(catId) {
+      activeCategory = catId;
+      renderCategories();
+      renderCatalog();
+    }
+
+    function onSearchInput() {
+      const input = document.getElementById('searchInput');
+      searchQuery = input.value;
+      document.getElementById('clearSearchBtn').hidden = !searchQuery;
+      renderCatalog();
+    }
+
+    function clearSearch() {
+      const input = document.getElementById('searchInput');
+      input.value = '';
+      searchQuery = '';
+      document.getElementById('clearSearchBtn').hidden = true;
+      renderCatalog();
+      input.focus();
+    }
+
+    function showBagAlert(msg) {
+      const el = document.getElementById('bagAlert');
+      const catEl = document.getElementById('catalogAlert');
+      if (msg) {
+        el.textContent = msg;
+        el.hidden = false;
+        catEl.textContent = msg;
+        catEl.hidden = false;
+      } else {
+        el.hidden = true;
+        catEl.hidden = true;
+      }
+    }
+
+    async function changeBagQty(sku, delta) {
+      if (isBagBusy) return;
+      isBagBusy = true;
+      showBagAlert('');
+      try {
+        const res = await fetch('/api/bag/item', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku, delta }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBagAlert(data.error || 'Could not update bag.');
+          return;
+        }
+        applyState(data);
+      } catch (err) {
+        showBagAlert('Could not update bag right now.');
+      } finally {
+        isBagBusy = false;
+      }
+    }
+
+    async function removeBagItem(sku) {
+      if (isBagBusy) return;
+      isBagBusy = true;
+      showBagAlert('');
+      try {
+        const res = await fetch('/api/bag/item', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sku, quantity: 0 }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBagAlert(data.error || 'Could not remove item.');
+          return;
+        }
+        applyState(data);
+      } catch (err) {
+        showBagAlert('Could not remove item right now.');
+      } finally {
+        isBagBusy = false;
+      }
+    }
+
+    async function placeOrder() {
+      if (isBagBusy) return;
+      isBagBusy = true;
+      showBagAlert('');
+      const btn = document.getElementById('placeOrderBtn');
+      btn.disabled = true;
+      btn.textContent = 'Placing order...';
+      try {
+        const res = await fetch('/api/bag/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showBagAlert(data.error || 'Could not place order.');
+          if (data.state) applyState(data.state);
+          return;
+        }
+        applyState(data.state);
+      } catch (err) {
+        showBagAlert('Unable to place order right now. Please try again.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Place order';
+        isBagBusy = false;
+      }
+    }
+
+    function openReceiptModal() {
+      const order = appState.order_confirmation;
+      if (!order) return;
+      lastFocusedBeforeModal = document.activeElement;
+      document.getElementById('receiptOrderMeta').textContent =
+        `Order #${order.order_id} \u00b7 ${order.already_processed ? 'Already confirmed' : 'Confirmed'}`;
+      const rows = (order.items || []).map(item => `
+        <tr>
+          <td><strong>${escapeHtml(item.name)}</strong><br/><span style="font-size:0.76rem;color:var(--muted);">${escapeHtml(item.pack_size)}</span></td>
+          <td class="num">${item.quantity}</td>
+          <td class="num">${formatINR(item.unit_price)}</td>
+          <td class="num"><strong>${formatINR(item.line_total)}</strong></td>
+        </tr>`).join('');
+      document.getElementById('receiptModalBody').innerHTML = `
+        <table class="receipt-table">
+          <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;margin-top:10px;border-top:1.5px dashed var(--border);font-weight:800;font-size:1.08rem;">
+          <span>Order total</span>
+          <span style="color:var(--primary);font-size:1.25rem;">${formatINR(order.total_amount)}</span>
+        </div>`;
+      document.getElementById('receiptBackdrop').hidden = false;
+      document.getElementById('closeReceiptBtn').focus();
+    }
+
+    function closeReceiptModal() {
+      document.getElementById('receiptBackdrop').hidden = true;
+      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+        lastFocusedBeforeModal.focus();
+      }
+    }
+
+    function openAssistant() {
+      lastFocusedBeforeModal = document.activeElement;
+      document.getElementById('assistantBackdrop').hidden = false;
+      renderAssistant();
+      document.getElementById('chatInput').focus();
+    }
+
+    function closeAssistant() {
+      document.getElementById('assistantBackdrop').hidden = true;
+      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+        lastFocusedBeforeModal.focus();
+      }
+    }
+
+    function openMobileBag() {
+      document.getElementById('bagPanel').classList.add('mobile-open');
+      document.getElementById('closeMobileBagBtn').focus();
+    }
+
+    function closeMobileBag() {
+      document.getElementById('bagPanel').classList.remove('mobile-open');
+      document.getElementById('mobileViewBagBtn').focus();
+    }
+
+    function focusBag() {
+      const bagPanel = document.getElementById('bagPanel');
+      bagPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function fillChatSample(text) {
+      const input = document.getElementById('chatInput');
+      input.value = text;
+      input.focus();
+    }
+
+    function setAssistantBusy(busy) {
+      isAssistantBusy = busy;
+      document.getElementById('assistantStatus').hidden = !busy;
+      document.getElementById('chatSendBtn').disabled = busy;
+      document.querySelectorAll('#assistantChoices button').forEach(b => { b.disabled = busy; });
+    }
+
+    async function sendAssistantMessage(text) {
+      const trimmed = String(text || '').trim();
+      if (!trimmed || isAssistantBusy) return;
+      const errEl = document.getElementById('assistantError');
+      errEl.hidden = true;
+      appState.assistant.messages.push({ role: 'user', text: trimmed });
+      renderAssistant();
+      setAssistantBusy(true);
+
+      try {
+        const res = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: trimmed }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || 'Assistant unavailable.');
+        }
+        applyState(data.state);
+      } catch (err) {
+        errEl.textContent = err.message || 'Unable to check availability right now.';
+        errEl.hidden = false;
+      } finally {
+        setAssistantBusy(false);
+        document.getElementById('chatInput').focus();
+      }
+    }
+
+    function submitChat(e) {
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      const val = input.value;
+      if (!val.trim() || isAssistantBusy) return;
+      input.value = '';
+      sendAssistantMessage(val);
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (!document.getElementById('receiptBackdrop').hidden) closeReceiptModal();
+        else if (!document.getElementById('assistantBackdrop').hidden) closeAssistant();
+        else if (document.getElementById('bagPanel').classList.contains('mobile-open')) closeMobileBag();
+      }
+    });
+
+    fetchState().catch(() => {
+      showBagAlert('Unable to load groceries right now. Please refresh.');
+    });
+  </script>
+</body>
+</html>
