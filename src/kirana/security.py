@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -42,6 +43,12 @@ _INJECTION_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 
 _TOKEN_RE = re.compile(r"([a-z_]+:[a-z_]+\|[A-Za-z0-9_-]+\|[A-Za-z0-9_-]+\|[0-9a-f]{64})")
+
+
+def customer_checkout_key(customer_id: str, key: str) -> str:
+    """Namespace a browser or cart key to the authenticated customer."""
+    identity = json.dumps([customer_id, key], ensure_ascii=True, separators=(",", ":"))
+    return "customer:" + hashlib.sha256(identity.encode()).hexdigest()
 
 
 def get_scope_secret(explicit_secret: str | None = None) -> str:

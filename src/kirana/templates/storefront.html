@@ -118,6 +118,40 @@
       gap: 10px;
       flex-wrap: wrap;
     }
+    .modal-card.portal-dialog {
+      width: min(100% - 32px, 560px);
+      max-height: min(80dvh, 720px);
+      overflow: auto;
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+    .portal-dialog:not([open]) { display: none; }
+    .portal-dialog::backdrop { background: rgba(23, 35, 30, 0.52); }
+    .portal-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .portal-heading h2 { margin: 0; color: var(--primary); font-size: 1.16rem; }
+    .portal-form, .portal-form label { display: grid; gap: 8px; }
+    .portal-form { margin-top: 16px; gap: 12px; }
+    .portal-form input {
+      min-height: 44px;
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      color: var(--ink);
+    }
+    .portal-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .portal-orders { padding: 0; list-style: none; }
+    .portal-orders li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .portal-email { overflow-wrap: anywhere; color: var(--muted); }
 
     .btn-primary {
       background: var(--primary);
@@ -892,13 +926,14 @@
         </div>
       </div>
       <div class="header-cta">
-        <button id="askGroceriesBtn" type="button" class="btn-primary" onclick="openAssistant()">
+        <button id="customerAccountBtn" type="button" class="btn-outline" aria-haspopup="dialog" hidden>Sign in</button>
+        <button id="askGroceriesBtn" type="button" class="btn-primary">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
           </svg>
           Ask for groceries
         </button>
-        <button id="headerBagBtn" type="button" class="btn-outline header-bag-btn" aria-haspopup="dialog" aria-expanded="false" onclick="openBag(this)">
+        <button id="headerBagBtn" type="button" class="btn-outline header-bag-btn" aria-haspopup="dialog" aria-expanded="false">
           <svg id="headerBagIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
             <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
             <line x1="3" y1="6" x2="21" y2="6" />
@@ -923,8 +958,8 @@
             </svg>
           </span>
           <label for="searchInput" class="sr-only">Search groceries by name, brand, pack size, or Hinglish alias</label>
-          <input id="searchInput" class="search-input" type="search" placeholder="Search Maggi, doodh, biscuits, butter, 500ml..." autocomplete="off" oninput="onSearchInput()" />
-          <button id="clearSearchBtn" type="button" class="clear-search-btn" hidden aria-label="Clear search" onclick="clearSearch()">&times;</button>
+          <input id="searchInput" class="search-input" type="search" placeholder="Search Maggi, doodh, biscuits, butter, 500ml..." autocomplete="off" />
+          <button id="clearSearchBtn" type="button" class="clear-search-btn" hidden aria-label="Clear search">&times;</button>
         </div>
 
         <div id="categoryBar" class="category-bar" role="group" aria-label="Category filters"></div>
@@ -942,7 +977,7 @@
 
   <!-- Mobile Sticky View Bag Button (Closed Bag Summary: Count Only) -->
   <div id="mobileBagBar" class="mobile-bag-bar" aria-label="Shopping bag">
-    <button id="mobileViewBagBtn" type="button" class="mobile-view-bag-btn" aria-haspopup="dialog" aria-expanded="false" onclick="openBag(this)">
+    <button id="mobileViewBagBtn" type="button" class="mobile-view-bag-btn" aria-haspopup="dialog" aria-expanded="false">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
         <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
         <line x1="3" y1="6" x2="21" y2="6" />
@@ -954,14 +989,14 @@
   </div>
 
   <!-- Closed-by-default Bag Drawer -->
-  <div id="bagBackdrop" class="backdrop" hidden onclick="if (event.target === this) closeBag()">
+  <div id="bagBackdrop" class="backdrop" hidden>
     <aside id="bagDrawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="bagHeading">
       <div class="drawer-head">
         <div style="display:flex;align-items:center;gap:8px;">
           <h2 id="bagHeading">Your bag</h2>
           <span id="bagCountBadge" class="bag-count-pill">0</span>
         </div>
-        <button id="closeBagBtn" type="button" class="btn-ghost" onclick="closeBag()">Close</button>
+        <button id="closeBagBtn" type="button" class="btn-ghost">Close</button>
       </div>
 
       <div class="drawer-body">
@@ -972,7 +1007,7 @@
           <strong id="orderConfirmedTitle">Order confirmed</strong>
           <div id="orderConfirmedSub" class="order-confirmed-sub"></div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
-            <button id="viewReceiptBtn" type="button" class="btn-primary" onclick="openReceiptModal()">View receipt</button>
+            <button id="viewReceiptBtn" type="button" class="btn-primary">View receipt</button>
           </div>
         </div>
       </div>
@@ -983,27 +1018,27 @@
             <span>Subtotal</span>
             <span id="bagTotalAmount" class="bag-total-amt">&#8377;0.00</span>
           </div>
-          <button id="placeOrderBtn" type="button" class="btn-primary" onclick="placeOrder()">Place order</button>
+          <button id="placeOrderBtn" type="button" class="btn-primary">Place order</button>
         </div>
       </div>
     </aside>
   </div>
 
   <!-- Hinglish Assistant Drawer -->
-  <div id="assistantBackdrop" class="backdrop" hidden onclick="if (event.target === this) closeAssistant()">
+  <div id="assistantBackdrop" class="backdrop" hidden>
     <section class="drawer" role="dialog" aria-modal="true" aria-labelledby="assistantTitle">
       <div class="drawer-head">
         <div>
           <h2 id="assistantTitle">Ask for groceries</h2>
           <div class="drawer-sub">Type in Hinglish or English to add items to your bag</div>
         </div>
-        <button id="closeAssistantBtn" type="button" class="btn-ghost" onclick="closeAssistant()">Close</button>
+        <button id="closeAssistantBtn" type="button" class="btn-ghost">Close</button>
       </div>
 
       <div id="assistantBody" class="drawer-body">
         <div class="sample-chips">
-          <button type="button" class="sample-chip" onclick="fillChatSample(this.textContent)">ek doodh, aur woh wala biscuit jo pichli baar liya tha</button>
-          <button type="button" class="sample-chip" onclick="fillChatSample(this.textContent)">Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha.</button>
+          <button type="button" class="sample-chip">ek doodh, aur woh wala biscuit jo pichli baar liya tha</button>
+          <button type="button" class="sample-chip">Bhaiya, 2 Maggi, ek doodh, aur woh wala biscuit jo pichli baar liya tha.</button>
         </div>
 
         <div id="chatMessages" class="chat-messages" role="log" aria-live="polite"></div>
@@ -1017,7 +1052,7 @@
       </div>
 
       <div class="drawer-footer">
-        <form class="chat-form" onsubmit="submitChat(event)">
+        <form id="chatForm" class="chat-form">
           <label for="chatInput" class="sr-only">Ask for groceries in Hinglish or English</label>
           <input id="chatInput" type="text" placeholder="e.g. ek doodh, 2 Maggi, pichli baar wala biscuit..." autocomplete="off" />
           <button id="chatSendBtn" type="submit" class="btn-primary">Send</button>
@@ -1027,636 +1062,49 @@
   </div>
 
   <!-- On-Demand Receipt Modal -->
-  <div id="receiptBackdrop" class="backdrop centered" hidden onclick="if (event.target === this) closeReceiptModal()">
+  <div id="receiptBackdrop" class="backdrop centered" hidden>
     <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="receiptModalTitle">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
         <div>
           <h2 id="receiptModalTitle" style="margin:0;color:var(--primary);font-size:1.1rem;">Order Receipt</h2>
           <div id="receiptOrderMeta" style="font-size:0.82rem;color:var(--muted);"></div>
         </div>
-        <button id="closeReceiptBtn" type="button" class="btn-ghost" onclick="closeReceiptModal()">Close</button>
+        <button id="closeReceiptBtn" type="button" class="btn-ghost">Close</button>
       </div>
       <div id="receiptModalBody"></div>
     </section>
   </div>
 
-  <script>
-    const FALLBACK_SVG = `
-      <div class="media-fallback" aria-hidden="true">
-        <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-          <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z" />
-          <line x1="3" y1="6" x2="21" y2="6" />
-          <path d="M16 10a4 4 0 0 1-8 0" />
-        </svg>
-        <span>Fresh Grocery</span>
-      </div>`;
+  <dialog id="customerAuthDialog" class="modal-card portal-dialog" aria-labelledby="customerAuthTitle">
+    <div class="portal-heading">
+      <h2 id="customerAuthTitle">Sign in to Apna Kirana</h2>
+      <button id="closeCustomerAuthBtn" type="button" class="btn-ghost">Close</button>
+    </div>
+    <form id="customerAuthForm" class="portal-form" method="post" action="/api/auth/login">
+      <label>Email <input name="email" type="email" autocomplete="username" autocapitalize="none" required maxlength="254" autofocus /></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="256" /></label>
+      <div id="customerAuthAlert" class="alert-box" role="alert" hidden></div>
+      <div class="portal-actions">
+        <button id="customerAuthSubmit" type="submit" class="btn-primary">Sign in</button>
+        <button id="customerAuthToggle" type="button" class="btn-ghost">Create an account</button>
+      </div>
+    </form>
+  </dialog>
 
-    let appState = {
-      catalog: [],
-      categories: [],
-      bag: { items: [], item_count: 0, total_amount: 0 },
-      assistant: { messages: [], status: 'ready', clarification: null, substitute: null },
-      order_confirmation: null,
-    };
-    let activeCategory = 'all';
-    let searchQuery = '';
-    let isAssistantBusy = false;
-    let isBagBusy = false;
-    let lastFocusedBeforeModal = null;
-    let lastBagTrigger = null;
-    let checkoutKey = null;
-    try { checkoutKey = sessionStorage.getItem('kirana-checkout-key'); } catch {}
+  <dialog id="customerAccountDialog" class="modal-card portal-dialog" aria-labelledby="customerAccountTitle">
+    <div class="portal-heading">
+      <h2 id="customerAccountTitle">Your orders</h2>
+      <button id="closeCustomerAccountBtn" type="button" class="btn-ghost" autofocus>Close</button>
+    </div>
+    <p id="customerAccountEmail" class="portal-email"></p>
+    <p id="customerOrdersStatus" role="status"></p>
+    <ol id="customerOrdersList" class="portal-orders"></ol>
+    <div class="portal-actions">
+      <button id="customerOrdersMore" type="button" class="btn-outline" hidden>Load more orders</button>
+      <button id="customerLogoutBtn" type="button" class="btn-outline">Sign out</button>
+    </div>
+  </dialog>
 
-    function formatINR(val) {
-      return '\u20B9' + Number(val || 0).toFixed(2);
-    }
-
-    function escapeHtml(str) {
-      return String(str ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-    }
-
-    function handleImageFallback(imgEl) {
-      const parent = imgEl.parentElement;
-      if (!parent) return;
-      imgEl.remove();
-      if (!parent.querySelector('.media-fallback')) {
-        parent.insertAdjacentHTML('beforeend', FALLBACK_SVG);
-      }
-    }
-
-    function mediaMarkup(imageUrl, altText) {
-      if (!imageUrl) return FALLBACK_SVG;
-      return `<img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(altText)}" loading="lazy" onerror="handleImageFallback(this)" />`;
-    }
-
-    function bagQtyMap() {
-      const map = new Map();
-      (appState.bag.items || []).forEach(item => map.set(item.sku, item.quantity));
-      return map;
-    }
-
-    function visibleBagButton() {
-      const mobileBtn = document.getElementById('mobileViewBagBtn');
-      const headerBtn = document.getElementById('headerBagBtn');
-      if (mobileBtn && mobileBtn.getBoundingClientRect().width > 0 && getComputedStyle(document.getElementById('mobileBagBar')).display !== 'none') {
-        return mobileBtn;
-      }
-      return headerBtn;
-    }
-
-    function prefersReducedMotion() {
-      return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    }
-
-    function triggerBagBounce(targetBtn) {
-      if (!targetBtn || prefersReducedMotion()) return;
-      targetBtn.classList.remove('bag-bounce');
-      void targetBtn.offsetWidth;
-      targetBtn.classList.add('bag-bounce');
-      window.setTimeout(() => targetBtn.classList.remove('bag-bounce'), 300);
-    }
-
-    function animatePhotoToBag(sourceSnapshot) {
-      if (!sourceSnapshot || prefersReducedMotion()) return;
-      const targetBtn = visibleBagButton();
-      if (!targetBtn) return;
-
-      const targetRect = targetBtn.getBoundingClientRect();
-      if (targetRect.width === 0 || targetRect.height === 0) return;
-
-      const clone = document.createElement('div');
-      clone.className = 'fly-clone';
-      clone.setAttribute('aria-hidden', 'true');
-      clone.dataset.sku = sourceSnapshot.sku;
-      if (sourceSnapshot.src) {
-        const img = document.createElement('img');
-        img.src = sourceSnapshot.src;
-        img.alt = '';
-        clone.appendChild(img);
-      } else {
-        clone.innerHTML = FALLBACK_SVG;
-      }
-      document.body.appendChild(clone);
-
-      const cloneSize = 52;
-      const startX = sourceSnapshot.rect.left + sourceSnapshot.rect.width / 2 - cloneSize / 2;
-      const startY = sourceSnapshot.rect.top + sourceSnapshot.rect.height / 2 - cloneSize / 2;
-      const endX = targetRect.left + targetRect.width / 2 - cloneSize / 2;
-      const endY = targetRect.top + targetRect.height / 2 - cloneSize / 2;
-      const ctrlX = (startX + endX) / 2;
-      const ctrlY = Math.min(startY, endY) - 90;
-
-      const duration = 400;
-      const startTs = performance.now();
-
-      function step(now) {
-        const rawT = Math.min(1, (now - startTs) / duration);
-        const t = 1 - Math.pow(1 - rawT, 2);
-        const inv = 1 - t;
-        const x = inv * inv * startX + 2 * inv * t * ctrlX + t * t * endX;
-        const y = inv * inv * startY + 2 * inv * t * ctrlY + t * t * endY;
-        const scale = 1 - 0.72 * t;
-        const opacity = 1 - 0.15 * t;
-
-        clone.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
-        clone.style.opacity = opacity.toFixed(2);
-
-        if (rawT < 1) {
-          requestAnimationFrame(step);
-        } else {
-          clone.remove();
-          triggerBagBounce(targetBtn);
-        }
-      }
-
-      clone.style.transform = `translate3d(${startX.toFixed(1)}px, ${startY.toFixed(1)}px, 0) scale(1)`;
-      requestAnimationFrame(step);
-    }
-
-    function captureCardSnapshot(sku) {
-      const card = document.querySelector(`.product-card[data-sku="${CSS.escape(sku)}"]`);
-      if (!card) return null;
-      const media = card.querySelector('.product-media');
-      if (!media) return null;
-      const img = media.querySelector('img');
-      return {
-        sku,
-        src: img ? img.currentSrc || img.src : null,
-        rect: media.getBoundingClientRect(),
-      };
-    }
-
-    function filteredCatalog() {
-      const q = searchQuery.trim().toLowerCase();
-      const tokens = q ? q.split(/\s+/) : [];
-      return (appState.catalog || []).filter(item => {
-        if (activeCategory !== 'all' && item.category !== activeCategory) return false;
-        if (!tokens.length) return true;
-        const hay = [item.sku, item.name, item.brand, item.pack_size, item.category_label, ...(item.aliases || [])].join(' ').toLowerCase();
-        return tokens.every(tok => hay.includes(tok));
-      });
-    }
-
-    function renderCategories() {
-      const bar = document.getElementById('categoryBar');
-      bar.innerHTML = (appState.categories || []).map(cat => `
-        <button type="button" class="cat-pill" aria-pressed="${activeCategory === cat.id}" data-category="${escapeHtml(cat.id)}" onclick="selectCategory(this.dataset.category)">
-          ${escapeHtml(cat.label)}
-        </button>`).join('');
-    }
-
-    function renderCatalog() {
-      const grid = document.getElementById('productGrid');
-      const items = filteredCatalog();
-      const qtyBySku = bagQtyMap();
-      document.getElementById('resultsCount').textContent = `${items.length} ${items.length === 1 ? 'item' : 'items'}`;
-
-      if (!items.length) {
-        grid.innerHTML = `
-          <div class="empty-catalog" style="grid-column:1/-1;">
-            <strong>No matching groceries found.</strong>
-            <div style="margin-top:6px;font-size:0.86rem;">Try searching for Maggi, doodh, biscuits, or clear filters.</div>
-          </div>`;
-        return;
-      }
-
-      grid.innerHTML = items.map(item => {
-        const qty = qtyBySku.get(item.sku) || 0;
-        let actionHtml = '';
-        if (!item.in_stock) {
-          actionHtml = `<button type="button" class="add-btn sold-out-btn" disabled>Sold out</button>`;
-        } else if (qty > 0) {
-          actionHtml = `
-            <div class="stepper" role="group" aria-label="Quantity for ${escapeHtml(item.name)}">
-              <button type="button" aria-label="Decrease ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', -1, false)">&minus;</button>
-              <span>${qty}</span>
-              <button type="button" aria-label="Increase ${escapeHtml(item.name)} quantity" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, false)">+</button>
-            </div>`;
-        } else {
-          actionHtml = `<button type="button" class="add-btn" aria-label="Add ${escapeHtml(item.name)} to bag" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, true)">Add</button>`;
-        }
-
-        return `
-          <article class="product-card" data-sku="${escapeHtml(item.sku)}">
-            <div class="product-media">
-              ${mediaMarkup(item.image_url, item.name)}
-              ${item.in_stock ? '' : '<span class="sold-out-pill">Sold out</span>'}
-            </div>
-            <div class="product-body">
-              <div class="product-brand">${escapeHtml(item.brand)}</div>
-              <h3 class="product-name">${escapeHtml(item.name)}</h3>
-              <div class="product-pack">Pack: ${escapeHtml(item.pack_size)}</div>
-              <div class="product-footer">
-                <span class="price-tag">${formatINR(item.price)}</span>
-                ${actionHtml}
-              </div>
-            </div>
-          </article>`;
-      }).join('');
-    }
-
-    function renderBag() {
-      const bag = appState.bag || { items: [], item_count: 0, total_amount: 0 };
-      const count = bag.item_count || 0;
-      const totalStr = formatINR(bag.total_amount || 0);
-
-      // Closed bag controls show ONLY the item count
-      document.getElementById('headerBagCount').textContent = String(count);
-      document.getElementById('mobileBagCount').textContent = String(count);
-
-      // Drawer contents (rendered for when shopper clicks View bag)
-      document.getElementById('bagCountBadge').textContent = String(count);
-      document.getElementById('bagTotalAmount').textContent = totalStr;
-
-      const itemsEl = document.getElementById('bagItems');
-      const summaryEl = document.getElementById('bagSummary');
-      const items = bag.items || [];
-
-      if (!items.length) {
-        itemsEl.innerHTML = `<p style="margin:4px 0;color:var(--muted);font-size:0.9rem;">Your bag is empty. Add groceries from the shop or ask in Hinglish.</p>`;
-        summaryEl.hidden = true;
-      } else {
-        summaryEl.hidden = false;
-        itemsEl.innerHTML = items.map(item => `
-          <div class="bag-row" data-bag-sku="${escapeHtml(item.sku)}">
-            <div class="bag-thumb">${mediaMarkup(item.image_url, item.name)}</div>
-            <div class="bag-item-info">
-              <div class="bag-item-name">${escapeHtml(item.name)}</div>
-              <div class="bag-item-sub">${escapeHtml(item.pack_size)} &middot; ${formatINR(item.unit_price)} each</div>
-            </div>
-            <div class="bag-item-controls">
-              <span class="bag-line-total">${formatINR(item.line_total)}</span>
-              <div class="bag-mini-actions">
-                <div class="stepper mini" role="group" aria-label="Bag quantity for ${escapeHtml(item.name)}">
-                  <button type="button" aria-label="Decrease ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', -1, false)">&minus;</button>
-                  <span>${item.quantity}</span>
-                  <button type="button" aria-label="Increase ${escapeHtml(item.name)}" onclick="changeBagQty('${escapeHtml(item.sku)}', 1, false)">+</button>
-                </div>
-                <button type="button" class="remove-link" aria-label="Remove ${escapeHtml(item.name)}" onclick="removeBagItem('${escapeHtml(item.sku)}')">Remove</button>
-              </div>
-            </div>
-          </div>`).join('');
-      }
-
-      const confBox = document.getElementById('orderConfirmedBox');
-      const order = appState.order_confirmation;
-      if (order) {
-        confBox.hidden = false;
-        document.getElementById('orderConfirmedTitle').textContent = order.already_processed
-          ? `Order confirmed (#${order.order_id} already placed)`
-          : 'Order confirmed';
-        document.getElementById('orderConfirmedSub').textContent =
-          `Order #${order.order_id} \u00b7 Total ${formatINR(order.total_amount)}`;
-      } else {
-        confBox.hidden = true;
-      }
-    }
-
-    function renderAssistant() {
-      const assistant = appState.assistant || { messages: [], clarification: null, substitute: null };
-      const msgEl = document.getElementById('chatMessages');
-      const msgs = assistant.messages || [];
-
-      if (!msgs.length) {
-        msgEl.innerHTML = `<div class="bubble assistant">Namaste! Tell me what groceries you need (for example: "ek doodh, aur woh wala biscuit jo pichli baar liya tha").</div>`;
-      } else {
-        msgEl.innerHTML = msgs.map(m =>
-          `<div class="bubble ${m.role === 'user' ? 'user' : 'assistant'}">${escapeHtml(m.text)}</div>`
-        ).join('');
-      }
-
-      const choicesEl = document.getElementById('assistantChoices');
-      choicesEl.innerHTML = '';
-
-      if (assistant.clarification && assistant.clarification.options && assistant.clarification.options.length) {
-        const box = document.createElement('div');
-        box.className = 'assistant-choices';
-        box.innerHTML = `<div class="choice-heading">Choose a product to add to your bag:</div>`;
-        assistant.clarification.options.forEach(opt => {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = opt.in_stock ? 'tappable-card' : 'tappable-card sold-out';
-          btn.disabled = !opt.in_stock || isAssistantBusy;
-          btn.innerHTML = `
-            <div class="bag-thumb">${mediaMarkup(opt.image_url, opt.name)}</div>
-            <div>
-              <div style="font-weight:700;font-size:0.9rem;">${escapeHtml(opt.name)}</div>
-              <div style="font-size:0.78rem;color:var(--muted);">Pack: ${escapeHtml(opt.pack_size)}${opt.in_stock ? '' : ' &middot; Sold out'}</div>
-            </div>
-            <span class="tappable-card-price">${formatINR(opt.price)}</span>`;
-          btn.addEventListener('click', () => sendAssistantMessage(opt.reply_value));
-          box.appendChild(btn);
-        });
-        choicesEl.appendChild(box);
-      } else if (assistant.substitute) {
-        const sub = assistant.substitute;
-        const box = document.createElement('div');
-        box.className = 'assistant-choices';
-        box.innerHTML = `
-          <div class="sold-out-callout">
-            <span>${escapeHtml(sub.requested_name)} is sold out</span>
-            <span>Unavailable</span>
-          </div>
-          <div class="choice-heading">Available substitute &mdash; tap to add or skip:</div>
-          <button type="button" class="tappable-card" id="subAcceptCard">
-            <div class="bag-thumb">${mediaMarkup(sub.substitute_image_url, sub.substitute_name)}</div>
-            <div>
-              <div style="font-weight:700;font-size:0.9rem;">${escapeHtml(sub.substitute_name)}</div>
-              <div style="font-size:0.78rem;color:var(--muted);">Pack: ${escapeHtml(sub.substitute_pack_size)} &middot; Tap to add</div>
-            </div>
-            <span class="tappable-card-price">${formatINR(sub.substitute_price)}</span>
-          </button>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn-primary" id="subAcceptBtn">Add substitute (${formatINR(sub.substitute_price)})</button>
-            <button type="button" class="btn-outline" id="subDeclineBtn">No thanks, skip</button>
-          </div>`;
-        choicesEl.appendChild(box);
-        document.getElementById('subAcceptCard').addEventListener('click', () => sendAssistantMessage('Haan, Good Day de do'));
-        document.getElementById('subAcceptBtn').addEventListener('click', () => sendAssistantMessage('Haan, Good Day de do'));
-        document.getElementById('subDeclineBtn').addEventListener('click', () => sendAssistantMessage('Nahi, rehne do'));
-      }
-
-      const body = document.getElementById('assistantBody');
-      body.scrollTop = body.scrollHeight;
-    }
-
-    function applyState(next) {
-      appState = next;
-      renderCategories();
-      renderCatalog();
-      renderBag();
-      renderAssistant();
-    }
-
-    async function fetchState() {
-      const headers = checkoutKey ? { 'X-Checkout-Retry': checkoutKey } : {};
-      const res = await fetch('/api/state', { headers });
-      if (!res.ok) throw new Error('Unable to load store catalog.');
-      const data = await res.json();
-      applyState(data);
-    }
-
-    function selectCategory(catId) {
-      activeCategory = catId;
-      renderCategories();
-      renderCatalog();
-    }
-
-    function onSearchInput() {
-      const input = document.getElementById('searchInput');
-      searchQuery = input.value;
-      document.getElementById('clearSearchBtn').hidden = !searchQuery;
-      renderCatalog();
-    }
-
-    function clearSearch() {
-      const input = document.getElementById('searchInput');
-      input.value = '';
-      searchQuery = '';
-      document.getElementById('clearSearchBtn').hidden = true;
-      renderCatalog();
-      input.focus();
-    }
-
-    function showBagAlert(msg) {
-      const el = document.getElementById('bagAlert');
-      const catEl = document.getElementById('catalogAlert');
-      if (msg) {
-        el.textContent = msg;
-        el.hidden = false;
-        catEl.textContent = msg;
-        catEl.hidden = false;
-      } else {
-        el.hidden = true;
-        catEl.hidden = true;
-      }
-    }
-
-    function forgetCheckoutKey() {
-      checkoutKey = null;
-      try { sessionStorage.removeItem('kirana-checkout-key'); } catch {}
-    }
-
-    async function changeBagQty(sku, delta, animateOnAdd) {
-      if (isBagBusy) return;
-      isBagBusy = true;
-      showBagAlert('');
-      const snapshot = animateOnAdd && delta > 0 ? captureCardSnapshot(sku) : null;
-      try {
-        const res = await fetch('/api/bag/item', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sku, delta }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showBagAlert(data.error || 'Could not update bag.');
-          return;
-        }
-        forgetCheckoutKey();
-        applyState(data);
-        if (snapshot) {
-          animatePhotoToBag(snapshot);
-        }
-      } catch (err) {
-        showBagAlert('Could not update bag right now.');
-      } finally {
-        isBagBusy = false;
-      }
-    }
-
-    async function removeBagItem(sku) {
-      if (isBagBusy) return;
-      isBagBusy = true;
-      showBagAlert('');
-      try {
-        const res = await fetch('/api/bag/item', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sku, quantity: 0 }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showBagAlert(data.error || 'Could not remove item.');
-          return;
-        }
-        forgetCheckoutKey();
-        applyState(data);
-      } catch (err) {
-        showBagAlert('Could not remove item right now.');
-      } finally {
-        isBagBusy = false;
-      }
-    }
-
-    async function placeOrder() {
-      if (isBagBusy) return;
-      isBagBusy = true;
-      showBagAlert('');
-      const btn = document.getElementById('placeOrderBtn');
-      btn.disabled = true;
-      btn.textContent = 'Placing order...';
-      try {
-        if (!checkoutKey) {
-          checkoutKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
-            value => value.toString(16).padStart(2, '0')).join('');
-          try { sessionStorage.setItem('kirana-checkout-key', checkoutKey); } catch {}
-        }
-        const res = await fetch('/api/bag/checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idempotency_key: checkoutKey }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          showBagAlert(data.error || 'Could not place order.');
-          if (data.state) applyState(data.state);
-          return;
-        }
-        applyState(data.state);
-      } catch (err) {
-        showBagAlert('Unable to place order right now. Please try again.');
-      } finally {
-        btn.disabled = false;
-        btn.textContent = 'Place order';
-        isBagBusy = false;
-      }
-    }
-
-    function openBag(triggerEl) {
-      lastBagTrigger = triggerEl || visibleBagButton();
-      document.getElementById('bagBackdrop').hidden = false;
-      document.getElementById('headerBagBtn').setAttribute('aria-expanded', 'true');
-      document.getElementById('mobileViewBagBtn').setAttribute('aria-expanded', 'true');
-      renderBag();
-      document.getElementById('closeBagBtn').focus();
-    }
-
-    function closeBag() {
-      document.getElementById('bagBackdrop').hidden = true;
-      document.getElementById('headerBagBtn').setAttribute('aria-expanded', 'false');
-      document.getElementById('mobileViewBagBtn').setAttribute('aria-expanded', 'false');
-      const target = visibleBagButton() || lastBagTrigger;
-      if (target && typeof target.focus === 'function') {
-        target.focus();
-      }
-    }
-
-    function openReceiptModal() {
-      const order = appState.order_confirmation;
-      if (!order) return;
-      lastFocusedBeforeModal = document.activeElement;
-      document.getElementById('receiptOrderMeta').textContent =
-        `Order #${order.order_id} \u00b7 ${order.already_processed ? 'Already confirmed' : 'Confirmed'}`;
-      const rows = (order.items || []).map(item => `
-        <tr>
-          <td><strong>${escapeHtml(item.name)}</strong><br/><span style="font-size:0.76rem;color:var(--muted);">${escapeHtml(item.pack_size)}</span></td>
-          <td class="num">${item.quantity}</td>
-          <td class="num">${formatINR(item.unit_price)}</td>
-          <td class="num"><strong>${formatINR(item.line_total)}</strong></td>
-        </tr>`).join('');
-      document.getElementById('receiptModalBody').innerHTML = `
-        <table class="receipt-table">
-          <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
-          <tbody>${rows}</tbody>
-        </table>
-        <div style="display:flex;justify-content:space-between;align-items:baseline;padding-top:12px;margin-top:10px;border-top:1.5px dashed var(--border);font-weight:800;font-size:1.08rem;">
-          <span>Order total</span>
-          <span style="color:var(--primary);font-size:1.25rem;">${formatINR(order.total_amount)}</span>
-        </div>`;
-      document.getElementById('receiptBackdrop').hidden = false;
-      document.getElementById('closeReceiptBtn').focus();
-    }
-
-    function closeReceiptModal() {
-      document.getElementById('receiptBackdrop').hidden = true;
-      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
-        lastFocusedBeforeModal.focus();
-      }
-    }
-
-    function openAssistant() {
-      lastFocusedBeforeModal = document.activeElement;
-      document.getElementById('assistantBackdrop').hidden = false;
-      renderAssistant();
-      document.getElementById('chatInput').focus();
-    }
-
-    function closeAssistant() {
-      document.getElementById('assistantBackdrop').hidden = true;
-      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
-        lastFocusedBeforeModal.focus();
-      }
-    }
-
-    function fillChatSample(text) {
-      const input = document.getElementById('chatInput');
-      input.value = text;
-      input.focus();
-    }
-
-    function setAssistantBusy(busy) {
-      isAssistantBusy = busy;
-      document.getElementById('assistantStatus').hidden = !busy;
-      document.getElementById('chatSendBtn').disabled = busy;
-      document.querySelectorAll('#assistantChoices button').forEach(b => { b.disabled = busy; });
-    }
-
-    async function sendAssistantMessage(text) {
-      const trimmed = String(text || '').trim();
-      if (!trimmed || isAssistantBusy) return;
-      const errEl = document.getElementById('assistantError');
-      errEl.hidden = true;
-      appState.assistant.messages.push({ role: 'user', text: trimmed });
-      renderAssistant();
-      setAssistantBusy(true);
-
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: trimmed }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Assistant unavailable.');
-        }
-        const contents = bag => JSON.stringify(bag.items.map(({sku, quantity}) => [sku, quantity]));
-        if (contents(data.state.bag) !== contents(appState.bag)) forgetCheckoutKey();
-        applyState(data.state);
-      } catch (err) {
-        errEl.textContent = err.message || 'Unable to check availability right now.';
-        errEl.hidden = false;
-      } finally {
-        setAssistantBusy(false);
-        document.getElementById('chatInput').focus();
-      }
-    }
-
-    function submitChat(e) {
-      e.preventDefault();
-      const input = document.getElementById('chatInput');
-      const val = input.value;
-      if (!val.trim() || isAssistantBusy) return;
-      input.value = '';
-      sendAssistantMessage(val);
-    }
-
-    document.addEventListener('keydown', e => {
-      if (e.key === 'Escape') {
-        if (!document.getElementById('receiptBackdrop').hidden) closeReceiptModal();
-        else if (!document.getElementById('assistantBackdrop').hidden) closeAssistant();
-        else if (!document.getElementById('bagBackdrop').hidden) closeBag();
-      }
-    });
-
-    fetchState().catch(() => {
-      showBagAlert('Unable to load groceries right now. Please refresh.');
-    });
-  </script>
+  <script src="/static/storefront.js" defer></script>
 </body>
 </html>

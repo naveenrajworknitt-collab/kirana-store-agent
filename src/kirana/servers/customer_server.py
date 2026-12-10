@@ -86,7 +86,7 @@ def get_last_ordered_by_category(customer_id: str, category_or_hint: str) -> dic
                 "get_last_ordered_by_category",
                 "customer:read",
                 "not_found",
-                f"customer={customer_id} hint={hint!r}",
+                "no_matching_order",
             )
             return {"found": False, "customer_id": customer_id, "hint": category_or_hint}
 
@@ -96,7 +96,7 @@ def get_last_ordered_by_category(customer_id: str, category_or_hint: str) -> dic
             "get_last_ordered_by_category",
             "customer:read",
             "ok",
-            f"customer={customer_id} resolved_sku={matched_row['sku']} stock={matched_row['stock_qty']}",
+            "matching_order_found",
         )
         return {
             "found": True,

@@ -10,6 +10,11 @@ from kirana.db import get_connection
 from kirana.web import create_app
 
 
+@pytest.fixture(autouse=True)
+def use_deterministic_parser(monkeypatch):
+    monkeypatch.setenv("KIRANA_NLU_PROVIDER", "fallback")
+
+
 @pytest.mark.asyncio
 async def test_customer_storefront_ui_catalog_search_and_owner_auth(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -17,7 +22,7 @@ async def test_customer_storefront_ui_catalog_search_and_owner_auth(
     monkeypatch.setenv("KIRANA_OWNER_TOKEN", "owner-secret-test")
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
-    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir, legacy_demo=True)
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -97,7 +102,7 @@ async def test_customer_storefront_ui_catalog_search_and_owner_auth(
 async def test_unified_bag_hinglish_substitute_checkout_and_repeat_confirm(tmp_path: Path) -> None:
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
-    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir, legacy_demo=True)
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -163,7 +168,7 @@ async def test_unified_bag_hinglish_substitute_checkout_and_repeat_confirm(tmp_p
 async def test_independent_shopper_sessions(tmp_path: Path) -> None:
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
-    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir, legacy_demo=True)
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
@@ -192,7 +197,7 @@ async def test_owner_routes_require_auth_and_end_to_end_procurement(
     monkeypatch.delenv("KIRANA_INVENTREE_TOKEN", raising=False)
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
-    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir, legacy_demo=True)
 
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)

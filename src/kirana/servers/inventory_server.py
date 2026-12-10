@@ -97,7 +97,7 @@ def search_products(query: str) -> dict[str, Any]:
             "search_products",
             "inventory:read",
             "ok",
-            f"query={query_norm!r} matches={len(matches)}",
+            f"matches={len(matches)}",
         )
     return {"query": query, "matches": matches}
 
@@ -108,7 +108,7 @@ def get_product(sku: str) -> dict[str, Any]:
     with get_connection() as conn:
         row = conn.execute("SELECT * FROM products WHERE sku = ?;", (sku,)).fetchone()
         if row is None:
-            log_audit(conn, "inventory", "get_product", "inventory:read", "not_found", f"sku={sku}")
+            log_audit(conn, "inventory", "get_product", "inventory:read", "not_found", "unknown_product")
             return {"found": False, "sku": sku}
         log_audit(conn, "inventory", "get_product", "inventory:read", "ok", f"sku={sku} stock={row['stock_qty']}")
         return {"found": True, "product": _product_dict(row)}
@@ -120,7 +120,7 @@ def suggest_substitutes(sku: str) -> dict[str, Any]:
     with get_connection() as conn:
         target = conn.execute("SELECT * FROM products WHERE sku = ?;", (sku,)).fetchone()
         if target is None:
-            log_audit(conn, "inventory", "suggest_substitutes", "inventory:read", "not_found", f"sku={sku}")
+            log_audit(conn, "inventory", "suggest_substitutes", "inventory:read", "not_found", "unknown_product")
             return {"found": False, "sku": sku, "substitutes": []}
         rows = conn.execute(
             """

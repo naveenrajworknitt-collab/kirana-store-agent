@@ -76,11 +76,10 @@ def deployment_errors(service: dict[str, Any], project: str) -> list[str]:
         and bool(value("KIRANA_FIRESTORE_STORE", "kirana").strip()),
         "Set nonempty Firestore database and store IDs.",
     )
-    require(
-        pinned_secret("KIRANA_OWNER_TOKEN", "kirana-owner-token"),
-        "Map KIRANA_OWNER_TOKEN to a numbered kirana-owner-token secret version.",
-    )
-    for name in ("PORT", "GOOGLE_APPLICATION_CREDENTIALS", "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST"):
+    for name in (
+        "PORT", "GOOGLE_APPLICATION_CREDENTIALS", "FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST",
+        "KIRANA_LEGACY_DEMO", "KIRANA_OWNER_TOKEN",
+    ):
         require(name not in env, f"Remove the {name} override from the service.")
 
     provider = value("KIRANA_NLU_PROVIDER", "fallback")

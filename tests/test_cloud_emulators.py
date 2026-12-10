@@ -12,6 +12,7 @@ import httpx
 import pytest
 from PIL import Image
 
+from kirana.accounts import ensure_owner
 from kirana.cloud_config import PersistenceConflict, PersistenceError
 from kirana.db import get_connection
 from kirana.web import create_app
@@ -34,13 +35,12 @@ def emulator_store(monkeypatch, tmp_path):
     project = "demo-kirana"
     unique = uuid.uuid4().hex
     bucket_name = f"kirana-test-{unique}"
-    token = "synthetic-owner-token-for-cloud-tests"
+    password = "disposable cloud test password"
     for key, value in {
         "KIRANA_BACKEND": "firestore",
         "GOOGLE_CLOUD_PROJECT": project,
         "KIRANA_FIRESTORE_STORE": f"test-{unique}",
         "KIRANA_PHOTO_BUCKET": bucket_name,
-        "KIRANA_OWNER_TOKEN": token,
         "KIRANA_NLU_PROVIDER": "fallback",
     }.items():
         monkeypatch.setenv(key, value)
@@ -48,11 +48,11 @@ def emulator_store(monkeypatch, tmp_path):
     monkeypatch.delenv("GOOGLE_APPLICATION_CREDENTIALS", raising=False)
     monkeypatch.delenv("KIRANA_FIRESTORE_DATABASE", raising=False)
     bucket = storage.Client(project=project).create_bucket(bucket_name, timeout=5, retry=None)
-    return tmp_path, token, bucket
+    return tmp_path, password, bucket
 
 
 async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, monkeypatch):
-    root, token, bucket = emulator_store
+    root, password, bucket = emulator_store
     attempts = 0
 
     def connect_after_transient_failure(db_path):
@@ -64,6 +64,8 @@ async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, mo
 
     monkeypatch.setattr("kirana.web.get_connection", connect_after_transient_failure)
     app = create_app(db_path=root / "first.db", drafts_dir=root / "first-drafts")
+    owner_email = "cloud-owner@example.test"
+    ensure_owner(None, owner_email, password)
     photo = BytesIO()
     Image.new("RGB", (8, 8), "green").save(photo, format="PNG")
     contents = photo.getvalue()
@@ -74,20 +76,20 @@ async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, mo
     upload = {"photo": ("local.png", contents, "image/png")}
     async with app.router.lifespan_context(app):
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as client:
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver", headers={"Origin": "https://testserver"}) as client:
             assert (await client.get("/healthz")).json() == {"status": "ok"}
             assert (await client.get("/")).is_success
             assert (await client.get("/api/catalog")).json()["items"] == []
             assert (await client.post("/api/owner/products", data=fields, files=upload)).status_code == 401
-            assert (await client.post("/api/owner/login", json={"token": "wrong"})).status_code == 401
-            login = await client.post("/api/owner/login", json={"token": token})
+            assert (await client.post("/api/owner/login", json={"email": owner_email, "password": "wrong"})).status_code == 401
+            login = await client.post("/api/owner/login", json={"email": owner_email, "password": password})
             cookie = login.headers["set-cookie"]
-            assert "__Host-kirana_owner=" in cookie and "Secure" in cookie and "HttpOnly" in cookie
-            assert token not in cookie
+            assert "__Host-kirana_owner_v2=" in cookie and "Secure" in cookie and "HttpOnly" in cookie
+            assert password not in cookie
             assert login.headers["cache-control"] == "no-store"
             denied = await client.post("/api/owner/products", data=fields, files=upload,
                                        headers={"Origin": "https://other.test"})
-            assert denied.status_code == 401
+            assert denied.status_code == 403
             created = await client.post("/api/owner/products", data=fields, files=upload)
             assert created.status_code == 201, created.text
             image_url = created.json()["product"]["image_url"]
@@ -98,6 +100,9 @@ async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, mo
             assert (await client.post("/api/owner/products", data=fields, files=upload)).status_code == 409
             assert len(list(bucket.list_blobs())) == 1
 
+            register = await client.post("/api/auth/register", json={"email": "shopper@example.test", "password": password})
+            assert register.status_code == 201
+            assert "__Host-kirana_customer_v2=" in register.headers["set-cookie"]
             added = await client.post("/api/bag/item", json={"sku": "cloud-chana", "quantity": 2})
             assert added.json()["bag"]["total_amount"] == 59
             key = "demo-unique-order"
@@ -109,7 +114,8 @@ async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, mo
     restarted = create_app(db_path=root / "second.db", drafts_dir=root / "second-drafts")
     async with restarted.router.lifespan_context(restarted):
         transport = httpx.ASGITransport(app=restarted)
-        async with httpx.AsyncClient(transport=transport, base_url="https://testserver", cookies=cookies) as client:
+        async with httpx.AsyncClient(transport=transport, base_url="https://testserver", cookies=cookies,
+                                     headers={"Origin": "https://testserver"}) as client:
             items = (await client.get("/api/catalog?q=cloud+chana")).json()["items"]
             assert items[0]["image_url"] == image_url
             assert (await client.get(image_url)).content == contents
@@ -118,7 +124,7 @@ async def test_cloud_owner_checkout_and_photo_survive_restart(emulator_store, mo
             replay = (await client.post("/api/bag/checkout", json={"idempotency_key": key})).json()
             assert replay["order"]["already_processed"] and replay["order"]["order_id"] == receipt
         async with httpx.AsyncClient(transport=transport, base_url="https://testserver") as stranger:
-            assert (await stranger.get("/api/state", headers={"X-Checkout-Retry": key})).json()["order_confirmation"] is None
+            assert (await stranger.get("/api/state", headers={"X-Checkout-Retry": key})).status_code == 401
 
     with closing(get_connection()) as conn:
         assert conn.execute("SELECT stock_qty FROM products").fetchone()[0] == 3

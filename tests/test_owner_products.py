@@ -24,7 +24,7 @@ async def test_owner_product_photo_stock_and_customer_catalog(tmp_path, monkeypa
     monkeypatch.delenv("KIRANA_INVENTREE_TOKEN", raising=False)
     db_path = tmp_path / "kirana.db"
     photos = tmp_path / "kirana.photos"
-    app = create_app(db_path=db_path, drafts_dir=tmp_path / "drafts")
+    app = create_app(db_path=db_path, drafts_dir=tmp_path / "drafts", legacy_demo=True)
 
     product = {
         "sku": "roasted_chana", "name": "Roasted Chana", "category": "Snacks",
@@ -94,7 +94,10 @@ async def test_owner_product_photo_stock_and_customer_catalog(tmp_path, monkeypa
             assert plain.status_code == 201
             plain_item = (await customer.get("/api/catalog?q=plain+chana")).json()["items"][0]
             assert plain_item["image_url"] is None
-            assert "FALLBACK_SVG" in (await customer.get("/")).text
+            storefront = await customer.get("/")
+            assert 'src="/static/storefront.js"' in storefront.text
+            script = await customer.get("/static/storefront.js")
+            assert script.is_success and "FALLBACK_SVG" in script.text
 
             dashboard = (await owner.get("/api/owner/dashboard")).json()
             assert all("[PHOTO_UPLOAD]" == trace["arguments"]["photo_data"]

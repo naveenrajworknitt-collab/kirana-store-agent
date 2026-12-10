@@ -75,6 +75,53 @@ def init_schema(conn: sqlite3.Connection) -> None:
             phone TEXT NOT NULL
         );
 
+        CREATE TABLE IF NOT EXISTS accounts (
+            account_id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('customer', 'owner')),
+            password_hash TEXT NOT NULL,
+            credential_version INTEGER NOT NULL DEFAULT 1 CHECK(credential_version >= 1),
+            customer_id TEXT UNIQUE REFERENCES customers(customer_id) ON DELETE CASCADE,
+            CHECK (
+                (role = 'owner' AND customer_id IS NULL) OR
+                (role = 'customer' AND customer_id IS NOT NULL AND account_id = customer_id)
+            )
+        );
+
+        CREATE TABLE IF NOT EXISTS account_sessions (
+            token_hash TEXT PRIMARY KEY,
+            account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+            credential_version INTEGER NOT NULL DEFAULT 1 CHECK(credential_version >= 1),
+            expires_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_account_sessions_expiry ON account_sessions(expires_at);
+        CREATE INDEX IF NOT EXISTS idx_account_sessions_account ON account_sessions(account_id);
+
+        CREATE TABLE IF NOT EXISTS account_rate_limits (
+            limit_key TEXT PRIMARY KEY,
+            count INTEGER NOT NULL CHECK(count > 0),
+            expires_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_account_rate_limits_expiry ON account_rate_limits(expires_at);
+
+        CREATE TABLE IF NOT EXISTS customer_portal_state (
+            customer_id TEXT PRIMARY KEY REFERENCES customers(customer_id) ON DELETE CASCADE,
+            state_json TEXT NOT NULL,
+            version INTEGER NOT NULL CHECK(version >= 1)
+        );
+
+        CREATE TABLE IF NOT EXISTS customer_checkout_requests (
+            request_id TEXT PRIMARY KEY,
+            customer_id TEXT NOT NULL REFERENCES customers(customer_id) ON DELETE CASCADE,
+            checkout_key TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_customer_checkout_expiry ON customer_checkout_requests(expires_at);
+
         CREATE TABLE IF NOT EXISTS customer_orders (
             order_id TEXT PRIMARY KEY,
             customer_id TEXT NOT NULL REFERENCES customers(customer_id),
@@ -83,6 +130,9 @@ def init_schema(conn: sqlite3.Connection) -> None:
             total_amount REAL NOT NULL,
             created_at TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_customer_orders_customer_created
+            ON customer_orders(customer_id, created_at, order_id);
 
         CREATE TABLE IF NOT EXISTS customer_order_items (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -155,7 +205,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
 
 
 def _ensure_schema_columns(conn: sqlite3.Connection) -> None:
-    """Safely add new inventory-management columns to pre-existing SQLite databases."""
+    """Safely add new columns to pre-existing SQLite databases."""
     product_cols = {
         row["name"] for row in conn.execute("PRAGMA table_info(products);").fetchall()
     }
@@ -186,6 +236,14 @@ def _ensure_schema_columns(conn: sqlite3.Connection) -> None:
         if col not in draft_cols:
             conn.execute(f"ALTER TABLE supplier_drafts ADD COLUMN {col} {ddl};")
 
+    for table in ("accounts", "account_sessions"):
+        columns = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if "credential_version" not in columns:
+            conn.execute(
+                f"ALTER TABLE {table} ADD COLUMN credential_version "
+                "INTEGER NOT NULL DEFAULT 1 CHECK(credential_version >= 1)"
+            )
+
 
 def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path:
     """Initialize and seed the Kirana store SQLite database."""
@@ -197,6 +255,8 @@ def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path
         if reset:
             conn.execute("BEGIN IMMEDIATE;")
             try:
+                if conn.execute("SELECT 1 FROM accounts LIMIT 1").fetchone():
+                    raise RuntimeError("Use a separate local database for demo resets when accounts exist.")
                 conn.execute("DELETE FROM audit_log;")
                 conn.execute("DELETE FROM stock_movements;")
                 conn.execute("DELETE FROM supplier_drafts;")

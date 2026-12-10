@@ -2,13 +2,29 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
-from kirana.llm import HinglishNLU, ParsedItem
-from kirana.mcp_hub import KiranaMCPHub, ToolCallRecord
+from kirana.llm import HinglishNLU, ParsedItem, ParsedTurn
+from kirana.mcp_hub import CustomerMCPHub, KiranaMCPHub, ToolCallRecord
 from kirana.security import detect_prompt_injection
+
+
+def checkout_decision(user_text: str) -> Literal["confirm_order", "cancel_order"] | None:
+    """Recognize a complete confirmation or decline without consulting an inference provider."""
+    if "?" in user_text:
+        return None
+    text = " ".join(re.sub(r"[.!,]", " ", user_text.casefold()).split())
+    if text in {"no", "no thanks", "nahi", "cancel", "cancel order", "rehne do", "nahi rehne do"}:
+        return "cancel_order"
+    if text in {"haan", "ha", "yes", "ok", "okay", "yes please", "theek hai"} or re.fullmatch(
+        r"(?:(?:haan|ha|yes|ok|okay|please) )?"
+        r"(?:confirm(?: (?:order|kar do))?|place (?:the )?order|(?:pack )?kar do)", text,
+    ):
+        return "confirm_order"
+    return None
 
 
 @dataclass
@@ -44,13 +60,18 @@ class KiranaAgent:
 
     def __init__(
         self,
-        hub: KiranaMCPHub,
+        hub: KiranaMCPHub | CustomerMCPHub,
         nlu: HinglishNLU | None = None,
-        customer_id: str = "cust_ravi",
+        customer_id: str | None = None,
     ) -> None:
         self.hub = hub
         self.nlu = nlu or HinglishNLU()
-        self.customer_id = customer_id
+        if isinstance(hub, CustomerMCPHub):
+            if customer_id is not None and customer_id != hub.customer_id:
+                raise ValueError("Agent identity must match its customer tool scope.")
+            self.customer_id = hub.customer_id
+        else:
+            self.customer_id = customer_id or "cust_ravi"
         self.state = "COLLECTING"
         self.cart: dict[str, dict[str, Any]] = {}
         self.queue: list[PendingWorkItem] = []
@@ -60,6 +81,8 @@ class KiranaAgent:
         self.pending_idempotency_key: str | None = None
         self.last_idempotency_key: str | None = None
         self.last_order: dict[str, Any] | None = None
+        self.checkout_cycle_key: str | None = None
+        self.checkout_cart_revision: int | None = None
 
     def _add_to_cart(self, product: dict[str, Any], quantity: int) -> None:
         sku = product["sku"]
@@ -86,6 +109,9 @@ class KiranaAgent:
 
     async def handle_message(self, user_text: str) -> AgentTurnResult:
         """Process one customer utterance and return reply plus live MCP trace slice."""
+        scoped = isinstance(self.hub, CustomerMCPHub)
+        if scoped:
+            self.hub.trace.clear()
         trace_start = len(self.hub.trace)
 
         flagged, reason = detect_prompt_injection(user_text)
@@ -101,24 +127,28 @@ class KiranaAgent:
                 mcp_calls_this_turn=self.hub.trace[trace_start:],
             )
 
-        context_hint = self._build_context_hint()
-        parsed = await self.nlu.parse(user_text, state=self.state, context_hint=context_hint)
+        decision = checkout_decision(user_text) if scoped else None
+        if scoped and (self.state == "AWAITING_CONFIRMATION" or (self.state == "COMPLETED" and decision)):
+            parsed = ParsedTurn(intent=decision or "other", source="rule-guard")
+        else:
+            parsed = await self.nlu.parse(user_text, state=self.state, context_hint=self._build_context_hint())
 
-        if self.state == "COMPLETED" and parsed.intent == "confirm_order" and self.last_idempotency_key:
-            replay = await self.hub.call_tool(
-                "billing",
-                "checkout_order",
-                {
-                    "customer_id": self.customer_id,
-                    "items": [
-                        {"sku": item["sku"], "quantity": item["quantity"]}
-                        for item in self.last_order.get("items", [])
-                    ],
-                    "idempotency_key": self.last_idempotency_key,
-                    "confirmed": True,
-                    "scope_token": self.hub.issue_token("billing:checkout"),
-                },
+        if (
+            self.state == "COMPLETED" and parsed.intent == "confirm_order" and self.last_idempotency_key
+            and (not scoped or decision == "confirm_order")
+        ):
+            replay = await self._checkout(
+                [
+                    {"sku": item["sku"], "quantity": item["quantity"]}
+                    for item in (self.last_order or {}).get("items", [])
+                ],
+                self.last_idempotency_key,
             )
+            if not replay.get("ok"):
+                return AgentTurnResult(
+                    reply="Could not recover the previous receipt. Please try again.", state=self.state,
+                    nlu_source=parsed.source, order=replay, mcp_calls_this_turn=self.hub.trace[trace_start:],
+                )
             return AgentTurnResult(
                 reply=(
                     f"Order {replay['order_id']} is already confirmed (idempotent guard). "
@@ -166,6 +196,22 @@ class KiranaAgent:
             self.queue.append(self._to_work_item(item))
 
         return await self._advance_pipeline(parsed.source, trace_start)
+
+    async def _checkout(
+        self, items: list[dict[str, Any]], key: str, *, cart_revision: int | None = None
+    ) -> dict[str, Any]:
+        if isinstance(self.hub, CustomerMCPHub):
+            return await self.hub.checkout(items, key, cart_revision=cart_revision)
+        return await self.hub.call_tool(
+            "billing", "checkout_order",
+            {
+                "customer_id": self.customer_id,
+                "items": items,
+                "idempotency_key": key,
+                "confirmed": True,
+                "scope_token": self.hub.issue_token("billing:checkout"),
+            },
+        )
 
     def _build_context_hint(self) -> str:
         if self.pending_clarification is not None:
@@ -335,21 +381,14 @@ class KiranaAgent:
             {"sku": item["sku"], "quantity": item["quantity"]}
             for item in self.cart.values()
         ]
-        order = await self.hub.call_tool(
-            "billing",
-            "checkout_order",
-            {
-                "customer_id": self.customer_id,
-                "items": checkout_items,
-                "idempotency_key": self.pending_idempotency_key,
-                "confirmed": True,
-                "scope_token": self.hub.issue_token("billing:checkout"),
-            },
+        order = await self._checkout(
+            checkout_items, self.pending_idempotency_key, cart_revision=self.checkout_cart_revision,
         )
         if not order.get("ok"):
-            self.state = "COLLECTING"
-            self.pending_quote = None
-            self.pending_idempotency_key = None
+            if order.get("error") != "TOOL_FAILED" or not isinstance(self.hub, CustomerMCPHub):
+                self.state = "COLLECTING"
+                self.pending_quote = None
+                self.pending_idempotency_key = None
             return AgentTurnResult(
                 reply=f"Checkout nahi ho saka ({order.get('error')}): {order.get('message', '')}",
                 state=self.state,
@@ -358,9 +397,10 @@ class KiranaAgent:
                 mcp_calls_this_turn=self.hub.trace[trace_start:],
             )
 
-        low_stock_alerts: list[dict[str, Any]] = list(order.get("low_stock_items", []))
+        scoped = isinstance(self.hub, CustomerMCPHub)
+        low_stock_alerts: list[dict[str, Any]] = [] if scoped else list(order.get("low_stock_items", []))
         supplier_drafts: list[dict[str, Any]] = []
-        if low_stock_alerts:
+        if low_stock_alerts and not isinstance(self.hub, CustomerMCPHub):
             await self.hub.call_tool("inventory", "check_low_stock", {})
             for low_item in low_stock_alerts:
                 draft = await self.hub.call_tool(
@@ -380,7 +420,8 @@ class KiranaAgent:
         self.state = "COMPLETED"
 
         lines = [
-            f"- {item['product_name']} x{item['quantity']} = Rs {item['line_total']:.2f} (bacha stock: {item['remaining_stock']})"
+            f"- {item['product_name']} x{item['quantity']} = Rs {item['line_total']:.2f}"
+            + (f" (bacha stock: {item['remaining_stock']})" if not scoped and "remaining_stock" in item else "")
             for item in order.get("items", [])
         ]
         reply_parts = [
@@ -433,10 +474,12 @@ class KiranaAgent:
             "alternatives": subs,
         }
         self.state = "AWAITING_SUBSTITUTE"
+        stock_suffix = "" if isinstance(self.hub, CustomerMCPHub) else f", {best['stock_qty']} in stock"
+        sold_out_suffix = "" if isinstance(self.hub, CustomerMCPHub) else f" (stock: {product['stock_qty']})"
         return AgentTurnResult(
             reply=(
-                f"{product['name']} abhi sold out hai (stock: {product['stock_qty']}). "
-                f"Kya iski jagah {best['name']} (Rs {best['unit_price']:.0f}, {best['stock_qty']} in stock) de doon? (haan / nahi)"
+                f"{product['name']} abhi sold out hai{sold_out_suffix}. "
+                f"Kya iski jagah {best['name']} (Rs {best['unit_price']:.0f}{stock_suffix}) de doon? (haan / nahi)"
             ),
             state=self.state,
             nlu_source=nlu_source,
@@ -453,13 +496,11 @@ class KiranaAgent:
             item = self.queue.pop(0)
 
             if item.is_history_ref:
+                lookup = {"category_or_hint": item.history_category or item.product_hint or "biscuit"}
+                if not isinstance(self.hub, CustomerMCPHub):
+                    lookup["customer_id"] = self.customer_id
                 hist = await self.hub.call_tool(
-                    "customer_history",
-                    "get_last_ordered_by_category",
-                    {
-                        "customer_id": self.customer_id,
-                        "category_or_hint": item.history_category or item.product_hint or "biscuit",
-                    },
+                    "customer_history", "get_last_ordered_by_category", lookup,
                 )
                 if not hist.get("found"):
                     self.pending_clarification = PendingWorkItem(
@@ -545,7 +586,8 @@ class KiranaAgent:
         if not quote.get("ok"):
             self.state = "COLLECTING"
             return AgentTurnResult(
-                reply=f"Quote create nahi ho saka: {quote}",
+                reply=("Could not quote this bag. Check item availability and try again."
+                       if isinstance(self.hub, CustomerMCPHub) else f"Quote create nahi ho saka: {quote}"),
                 state=self.state,
                 nlu_source=nlu_source,
                 quote=quote,
@@ -553,7 +595,7 @@ class KiranaAgent:
             )
 
         self.pending_quote = quote
-        self.pending_idempotency_key = f"order-{uuid.uuid4().hex[:12]}"
+        self.pending_idempotency_key = self.checkout_cycle_key or f"order-{uuid.uuid4().hex[:12]}"
         self.state = "AWAITING_CONFIRMATION"
 
         bill_lines = [

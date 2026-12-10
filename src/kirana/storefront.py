@@ -14,7 +14,7 @@ from typing import Any
 
 from kirana.agent import AgentTurnResult, KiranaAgent
 from kirana.db import get_connection
-from kirana.mcp_hub import KiranaMCPHub
+from kirana.mcp_hub import CustomerMCPHub, KiranaMCPHub
 from kirana.product_photos import product_photo_url
 
 _SIZE_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*(?:ml|l|g|kg))\b", re.IGNORECASE)
@@ -424,6 +424,8 @@ async def execute_bag_checkout(
     if not agent.cart and session.last_checkout_key and session.last_order:
         idem_key = requested_key or session.last_checkout_key
         if idem_key == session.last_checkout_key:
+            if isinstance(agent.hub, CustomerMCPHub):
+                return True, 200, None, {**session.last_order, "already_processed": True}
             replay = await hub.call_tool(
                 "billing",
                 "checkout_order",
@@ -456,22 +458,29 @@ async def execute_bag_checkout(
         {"sku": item["sku"], "quantity": int(item["quantity"])}
         for item in agent.cart.values()
     ]
-    order = await hub.call_tool(
-        "billing",
-        "checkout_order",
-        {
-            "customer_id": agent.customer_id,
-            "items": checkout_items,
-            "idempotency_key": session.pending_checkout_key,
-            "confirmed": True,
-            "scope_token": hub.issue_token("billing:checkout"),
-        },
-    )
+    if isinstance(agent.hub, CustomerMCPHub):
+        order = await agent.hub.checkout(
+            checkout_items, session.pending_checkout_key, cart_revision=agent.checkout_cart_revision,
+        )
+    else:
+        order = await hub.call_tool(
+            "billing",
+            "checkout_order",
+            {
+                "customer_id": agent.customer_id,
+                "items": checkout_items,
+                "idempotency_key": session.pending_checkout_key,
+                "confirmed": True,
+                "scope_token": hub.issue_token("billing:checkout"),
+            },
+        )
 
     if not order.get("ok"):
         err = order.get("error", "CHECKOUT_FAILED")
         if err == "TOOL_FAILED":
             return False, 503, "Could not confirm the order. Please try again.", None
+        if err == "CART_CHANGED":
+            return False, 409, "Your bag changed. Refresh it before trying again.", None
         if err == "INSUFFICIENT_STOCK":
             prod_name = order.get("product_name", "an item in your bag")
             return (
@@ -482,7 +491,25 @@ async def execute_bag_checkout(
             )
         return False, 400, "Unable to place your order right now. Please try again.", None
 
-    # Internal low-stock and reorder analytics automation runs silently via MCP (never exposed to shopper)
+    if not order.get("already_processed"):
+        await run_reorder_automation(hub, order)
+
+    sanitized = sanitize_order_confirmation(order)
+    session.last_checkout_key = session.pending_checkout_key
+    session.pending_checkout_key = None
+    session.last_order = sanitized
+    session.bag_quote = None
+
+    agent.last_order = order
+    agent.last_idempotency_key = session.last_checkout_key
+    agent._clear_session_order()
+    agent.state = "COMPLETED"
+
+    return True, 200, None, sanitized
+
+
+async def run_reorder_automation(hub: KiranaMCPHub, order: dict[str, Any]) -> None:
+    """Run the store's internal draft workflow after an authenticated purchase commits."""
     low_stock_items = list(order.get("low_stock_items", []))
     drafted_skus: set[str] = set()
     if low_stock_items:
@@ -517,16 +544,3 @@ async def execute_bag_checkout(
                     "scope_token": hub.issue_token("supplier:draft"),
                 },
             )
-
-    sanitized = sanitize_order_confirmation(order)
-    session.last_checkout_key = session.pending_checkout_key
-    session.pending_checkout_key = None
-    session.last_order = sanitized
-    session.bag_quote = None
-
-    agent.last_order = order
-    agent.last_idempotency_key = session.last_checkout_key
-    agent._clear_session_order()
-    agent.state = "COMPLETED"
-
-    return True, 200, None, sanitized

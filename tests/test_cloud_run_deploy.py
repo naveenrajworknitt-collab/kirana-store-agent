@@ -27,9 +27,6 @@ def existing_service():
                             {"name": "GOOGLE_CLOUD_PROJECT", "value": "demo-kirana"},
                             {"name": "KIRANA_PHOTO_BUCKET", "value": "demo-kirana-photos"},
                             {"name": "KIRANA_NLU_PROVIDER", "value": "fallback"},
-                            {"name": "KIRANA_OWNER_TOKEN", "valueFrom": {
-                                "secretKeyRef": {"name": "kirana-owner-token", "key": "1"},
-                            }},
                         ],
                     }],
                 },
@@ -68,13 +65,14 @@ def test_preflight_rejects_cost_and_security_drift_without_echoing_values():
     container = template["spec"]["containers"][0]
     container["resources"]["limits"]["memory"] = "1Gi"
     container["command"] = ["invalid-startup"]
-    container["env"][-1] = {"name": "KIRANA_OWNER_TOKEN", "value": "example-secret-must-stay-private"}
+    container["env"].append({"name": "KIRANA_OWNER_TOKEN", "value": "example-secret-must-stay-private"})
+    container["env"].append({"name": "KIRANA_LEGACY_DEMO", "value": "1"})
     container["env"].append({"name": "GOOGLE_APPLICATION_CREDENTIALS", "value": "/private/key.json"})
 
     result = preflight(service)
     assert result.returncode == 1
     for name in ("768 MiB", "maximum instances", "minimum instances", "request-based",
-                 "container command", "numbered", "GOOGLE_APPLICATION_CREDENTIALS", "100%"):
+                 "container command", "KIRANA_OWNER_TOKEN", "KIRANA_LEGACY_DEMO", "GOOGLE_APPLICATION_CREDENTIALS", "100%"):
         assert name in result.stderr
     assert "example-secret-must-stay-private" not in result.stdout + result.stderr
     assert "/private/key.json" not in result.stdout + result.stderr

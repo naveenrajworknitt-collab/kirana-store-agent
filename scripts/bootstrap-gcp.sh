@@ -8,9 +8,8 @@ if [[ ${1:-} != "--apply" ]]; then
   cat <<'PLAN'
 Plan only. See docs/cloud-run.md for the cost estimate and approval checkpoint.
 Creates a regional Artifact Registry repository, a Firestore Native database,
-a private Standard Storage bucket, a runtime service account, and metadata for
-the owner secret. With KIRANA_NLU_PROVIDER=gemini it also creates Gemini secret
-metadata. It does not create a Cloud Run service or add any secret values.
+a private Standard Storage bucket and a runtime service account. With
+KIRANA_NLU_PROVIDER=gemini it also creates Gemini secret metadata. It does not create a Cloud Run service or add any secret values.
 PLAN
   exit 0
 fi
@@ -33,7 +32,7 @@ gcloud projects add-iam-policy-binding "$PROJECT_ID" \
 gcloud storage buckets add-iam-policy-binding "gs://$PHOTO_BUCKET" \
   --member="serviceAccount:$runtime_account" --role=roles/storage.objectUser --project "$PROJECT_ID"
 
-secrets=(kirana-owner-token)
+secrets=()
 if [[ ${KIRANA_NLU_PROVIDER:-fallback} == gemini ]]; then
   secrets+=(kirana-gemini-key)
 fi

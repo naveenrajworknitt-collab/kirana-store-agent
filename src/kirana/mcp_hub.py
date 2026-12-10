@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import secrets
 import sys
 import time
 from collections.abc import Callable
 from contextlib import AsyncExitStack
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +19,37 @@ from mcp import ClientSession, StdioServerParameters, stdio_client
 
 from kirana.cloud_config import CLOUD_ENV, cloud_enabled
 from kirana.inventree import INVENTREE_ENV
+from kirana.security import customer_checkout_key as customer_checkout_key
 from kirana.security import issue_scope_token, redact_sensitive
+
+_AUDIT = logging.getLogger("kirana.audit")
+
+_TRACE_REDACTIONS = {
+    "scope_token": "[REDACTED_SCOPE_TOKEN]",
+    "photo_data": "[PHOTO_UPLOAD]",
+    "idempotency_key": "[REDACTED_CHECKOUT_KEY]",
+}
+
+_CUSTOMER_TOOLS = {
+    ("inventory", "search_products"): {"query"},
+    ("inventory", "get_product"): {"sku"},
+    ("inventory", "suggest_substitutes"): {"sku"},
+    ("customer_history", "get_last_ordered_by_category"): {"category_or_hint"},
+    ("billing", "create_quote"): {"items"},
+}
+
+
+def _redact_trace(value: Any) -> Any:
+    if isinstance(value, str):
+        return redact_sensitive(value)
+    if isinstance(value, list):
+        return [_redact_trace(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            key: _TRACE_REDACTIONS[key] if key in _TRACE_REDACTIONS else _redact_trace(item)
+            for key, item in value.items()
+        }
+    return value
 
 
 @dataclass
@@ -122,8 +154,17 @@ class KiranaMCPHub:
         arguments: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Invoke an MCP tool over its ClientSession and record redacted trace evidence."""
+        return await self._invoke_tool(server_name, tool_name, dict(arguments or {}))
+
+    async def _invoke_tool(
+        self,
+        server_name: str,
+        tool_name: str,
+        args: dict[str, Any],
+        *,
+        private_trace: list[ToolCallRecord] | None = None,
+    ) -> dict[str, Any]:
         session = self.sessions[server_name]
-        args = dict(arguments or {})
         start = time.perf_counter()
         result = await session.call_tool(tool_name, args)
         duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
@@ -136,20 +177,25 @@ class KiranaMCPHub:
             raw_text = "".join(getattr(block, "text", "") for block in result.content)
             payload = json.loads(raw_text) if raw_text else {}
 
-        redacted_args = {"scope_token": "[REDACTED_SCOPE_TOKEN]", "photo_data": "[PHOTO_UPLOAD]"}
-        safe_args = {
-            k: redacted_args[k] if k in redacted_args else json.loads(redact_sensitive(json.dumps(v)))
-            for k, v in args.items()
-        }
         ok = not bool(result.is_error) and payload.get("ok", True) is not False
+        if private_trace is None:
+            safe_args = _redact_trace(args)
+            safe_outcome = _redact_trace(payload)
+        else:
+            # Customer traces contain operation metadata only. Search text and history can contain PII.
+            safe_args = {}
+            safe_outcome = {"ok": ok}
         record = ToolCallRecord(
             server=server_name,
             tool=tool_name,
             arguments=safe_args,
-            outcome=payload,
+            outcome=safe_outcome,
             ok=ok,
             duration_ms=duration_ms,
         )
+        if private_trace is not None:
+            private_trace.append(record)
+            del private_trace[:-256]
         self.trace.append(record)
         if cloud_enabled() and len(self.trace) > 256:
             del self.trace[:-256]
@@ -162,3 +208,50 @@ class KiranaMCPHub:
         session = self.sessions[server_name]
         res = await session.read_resource(uri)
         return "".join(getattr(item, "text", "") for item in res.contents)
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerMCPHub:
+    """Backend-owned customer identity and the only tools reachable by a shopper agent."""
+
+    _hub: KiranaMCPHub = field(repr=False)
+    customer_id: str
+    trace: list[ToolCallRecord] = field(default_factory=list, init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.customer_id):
+            raise ValueError("Invalid authenticated customer identity.")
+
+    async def call_tool(
+        self, server_name: str, tool_name: str, arguments: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        allowed_args = _CUSTOMER_TOOLS.get((server_name, tool_name))
+        args = dict(arguments or {})
+        if allowed_args is None:
+            _AUDIT.warning("event=customer_tool_denied reason=tool")
+            return {"ok": False, "error": "FORBIDDEN_TOOL"}
+        if args.keys() != allowed_args:
+            _AUDIT.warning("event=customer_tool_denied reason=arguments")
+            return {"ok": False, "error": "FORBIDDEN_TOOL_ARGUMENTS"}
+        if server_name == "customer_history":
+            args["customer_id"] = self.customer_id
+        return await self._hub._invoke_tool(server_name, tool_name, args, private_trace=self.trace)
+
+    async def checkout(
+        self, items: list[dict[str, Any]], idempotency_key: str, *, cart_revision: int | None = None
+    ) -> dict[str, Any]:
+        """Handle checkout for trusted confirmation handlers outside the tool dispatcher."""
+        if not idempotency_key.strip() or len(idempotency_key) > 128:
+            return {"ok": False, "error": "INVALID_REQUEST"}
+        arguments = {
+            "customer_id": self.customer_id,
+            "items": items,
+            "idempotency_key": customer_checkout_key(self.customer_id, idempotency_key),
+            "confirmed": True,
+            "scope_token": issue_scope_token(
+                "billing:checkout", subject=f"customer-{self.customer_id}", secret=self._hub.scope_secret
+            ),
+        }
+        if cart_revision is not None:
+            arguments["cart_revision"] = cart_revision
+        return await self._hub._invoke_tool("billing", "checkout_order", arguments, private_trace=self.trace)

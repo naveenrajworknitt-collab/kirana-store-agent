@@ -27,6 +27,11 @@ def import_store(path: Path, *, apply: bool = False) -> dict[str, int]:
         init_schema(copy)
         if copy.execute("PRAGMA foreign_key_check").fetchone():
             raise ValueError("The source database has inconsistent foreign keys.")
+        # The destination has a new session boundary. Preserve credentials and
+        # portal data while requiring customers to sign in again after cutover.
+        copy.execute("DELETE FROM account_sessions")
+        copy.execute("DELETE FROM account_rate_limits")
+        copy.execute("DELETE FROM customer_checkout_requests")
         rows = durable_rows(copy)
 
     counts = Counter(doc["table"] for doc in rows.values())

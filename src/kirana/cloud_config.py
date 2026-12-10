@@ -41,11 +41,11 @@ def validate_web_config() -> None:
     if os.environ.get("K_SERVICE") and not cloud_enabled():
         raise RuntimeError("Cloud Run requires KIRANA_BACKEND=firestore.")
     if cloud_enabled():
-        required = ["GOOGLE_CLOUD_PROJECT", "KIRANA_PHOTO_BUCKET", "KIRANA_OWNER_TOKEN"]
+        required = ("GOOGLE_CLOUD_PROJECT", "KIRANA_PHOTO_BUCKET")
         if any(not os.environ.get(name, "").strip() for name in required):
-            raise RuntimeError("Cloud mode requires GOOGLE_CLOUD_PROJECT, KIRANA_PHOTO_BUCKET, and KIRANA_OWNER_TOKEN.")
-        if len(os.environ["KIRANA_OWNER_TOKEN"].strip()) < 32:
-            raise RuntimeError("Cloud mode requires an owner token with at least 32 characters.")
+            raise RuntimeError("Cloud mode requires GOOGLE_CLOUD_PROJECT and KIRANA_PHOTO_BUCKET.")
+        if os.environ.get("KIRANA_LEGACY_DEMO") == "1":
+            raise RuntimeError("Legacy demo mode is only available with local SQLite.")
         if os.environ.get("K_SERVICE") and any(
             os.environ.get(name) for name in ("FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "GOOGLE_APPLICATION_CREDENTIALS")
         ):

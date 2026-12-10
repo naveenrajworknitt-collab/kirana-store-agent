@@ -78,7 +78,10 @@ async def test_e2e_hinglish_demo_with_substitute_low_stock_supplier_and_idempote
 
 
 @pytest.mark.asyncio
-async def test_declining_substitute_leaves_stock_unchanged(tmp_path: Path) -> None:
+async def test_declining_substitute_leaves_stock_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KIRANA_NLU_PROVIDER", "fallback")
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     seed_database(db_path, reset=True)
@@ -106,7 +109,10 @@ async def test_declining_substitute_leaves_stock_unchanged(tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_prompt_injection_and_ambiguous_quantity(tmp_path: Path) -> None:
+async def test_prompt_injection_and_ambiguous_quantity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("KIRANA_NLU_PROVIDER", "fallback")
     db_path = tmp_path / "kirana.db"
     drafts_dir = tmp_path / "drafts"
     seed_database(db_path, reset=True)

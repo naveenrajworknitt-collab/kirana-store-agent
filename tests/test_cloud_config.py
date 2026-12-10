@@ -10,7 +10,7 @@ from kirana.llm import HinglishNLU
 from kirana.web import create_app
 
 
-def test_cloud_run_refuses_local_storage_and_missing_owner_secret(monkeypatch):
+def test_cloud_run_refuses_local_storage_and_legacy_demo(monkeypatch):
     monkeypatch.setenv("K_SERVICE", "kirana")
     monkeypatch.delenv("KIRANA_BACKEND", raising=False)
     with pytest.raises(RuntimeError, match="Cloud Run requires"):
@@ -19,11 +19,11 @@ def test_cloud_run_refuses_local_storage_and_missing_owner_secret(monkeypatch):
     monkeypatch.setenv("KIRANA_BACKEND", "firestore")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "demo-kirana")
     monkeypatch.setenv("KIRANA_PHOTO_BUCKET", "demo-kirana-photos")
-    monkeypatch.delenv("KIRANA_OWNER_TOKEN", raising=False)
-    with pytest.raises(RuntimeError, match="KIRANA_OWNER_TOKEN"):
+    monkeypatch.setenv("KIRANA_LEGACY_DEMO", "1")
+    with pytest.raises(RuntimeError, match="Legacy demo mode"):
         validate_web_config()
 
-    monkeypatch.setenv("KIRANA_OWNER_TOKEN", "x" * 32)
+    monkeypatch.delenv("KIRANA_LEGACY_DEMO", raising=False)
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:8080")
     with pytest.raises(RuntimeError, match="live Google Cloud endpoints"):
         validate_web_config()
@@ -41,7 +41,6 @@ def test_cloud_defaults_to_fallback_and_rejects_ollama_on_cloud_run(monkeypatch)
     monkeypatch.setenv("K_SERVICE", "kirana")
     monkeypatch.setenv("GOOGLE_CLOUD_PROJECT", "demo-kirana")
     monkeypatch.setenv("KIRANA_PHOTO_BUCKET", "demo-kirana-photos")
-    monkeypatch.setenv("KIRANA_OWNER_TOKEN", "x" * 32)
     monkeypatch.delenv("KIRANA_NLU_PROVIDER", raising=False)
     for env_name in ("FIRESTORE_EMULATOR_HOST", "STORAGE_EMULATOR_HOST", "GOOGLE_APPLICATION_CREDENTIALS"):
         monkeypatch.delenv(env_name, raising=False)

@@ -42,7 +42,8 @@ async def test_mcp_hub_discovers_all_servers_and_traces_calls(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_ollama_qwen_parses_hinglish_order_and_ambiguous_qty() -> None:
+async def test_ollama_qwen_parses_hinglish_order_and_ambiguous_qty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("KIRANA_NLU_PROVIDER", "ollama")
     nlu = HinglishNLU()
 
     parsed = await nlu.parse(

@@ -181,20 +181,22 @@
     <div id="status-banner" class="banner hidden" role="status"></div>
 
     <section id="owner-login-section" class="card login-box">
-      <h2>Owner Authentication Required</h2>
-      <p class="muted">Sign in with the store owner token (`KIRANA_OWNER_TOKEN`) to manage inventory, reorder policies, and supplier deliveries.</p>
-      <form id="login-form">
-        <label for="owner-token-input">Owner Token</label>
-        <input id="owner-token-input" type="password" placeholder="Enter owner token" required autocomplete="off" />
+      <h2>Owner sign in</h2>
+      <form id="login-form" method="post" action="/api/owner/login">
+        <label id="owner-email-label" for="owner-email-input">Owner email</label>
+        <input id="owner-email-input" type="email" name="email" required maxlength="254" autocomplete="username" autocapitalize="none" />
+        <label id="owner-password-label" for="owner-password-input">Password</label>
+        <input id="owner-password-input" type="password" name="password" required maxlength="256" autocomplete="current-password" />
         <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%; justify-content:center;">Sign In</button>
       </form>
-      <p id="login-error" class="muted" style="color: var(--danger); margin-top: 8px;"></p>
+      <p id="login-error" class="muted" role="alert" style="color: var(--danger); margin-top: 8px;"></p>
     </section>
 
     <section id="owner-dashboard-section" class="hidden">
       <div class="owner-tabs" role="tablist" aria-label="Owner dashboard">
         <button class="btn" type="button" id="inventory-tab" role="tab" aria-controls="inventory-panel" aria-selected="true">Inventory</button>
         <button class="btn" type="button" id="products-tab" role="tab" aria-controls="products-panel" aria-selected="false" tabindex="-1">Products</button>
+        <button class="btn" type="button" id="sales-tab" role="tab" aria-controls="sales-panel" aria-selected="false" tabindex="-1">Sales</button>
       </div>
       <div id="inventory-panel" role="tabpanel" aria-labelledby="inventory-tab">
       <div id="demo-label-banner" class="banner banner-demo hidden">
@@ -317,377 +319,34 @@
             <button type="submit" class="btn btn-primary">Save photo</button>
           </form>
         </section>
+        <section class="card">
+          <h2>Update selling price</h2>
+          <form class="product-form" id="product-price-form" method="post">
+            <div class="product-fields">
+              <label>Product <select name="sku" id="price-product-sku" required></select></label>
+              <label>Selling price (₹) <input name="unit_price" type="number" min="0" max="1000000" step="0.01" required /></label>
+            </div>
+            <button type="submit" class="btn btn-primary">Save price</button>
+          </form>
+        </section>
+      </div>
+      <div id="sales-panel" role="tabpanel" aria-labelledby="sales-tab" hidden>
+        <section class="card">
+          <h2>Store sales</h2>
+          <p id="sales-status" role="status"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Order</th><th>Date</th><th>Status</th><th>Total</th><th>Invoice</th></tr></thead>
+              <tbody id="sales-orders"></tbody>
+            </table>
+          </div>
+          <button id="sales-more" type="button" class="btn" hidden>Load more sales</button>
+        </section>
+        <section id="sales-invoice" class="card" aria-live="polite" hidden></section>
       </div>
     </section>
   </main>
 
-  <script>
-    const loginSection = document.getElementById('owner-login-section');
-    const dashSection = document.getElementById('owner-dashboard-section');
-    const loginForm = document.getElementById('login-form');
-    const tokenInput = document.getElementById('owner-token-input');
-    const loginError = document.getElementById('login-error');
-    const refreshBtn = document.getElementById('refresh-btn');
-    const demoBtn = document.getElementById('demo-history-btn');
-    const logoutBtn = document.getElementById('logout-btn');
-    const banner = document.getElementById('status-banner');
-    const demoBanner = document.getElementById('demo-label-banner');
-    const tabs = [...dashSection.querySelectorAll('[role="tab"]')];
-    const photoProductSelect = document.getElementById('photo-product-sku');
-
-    function selectOwnerTab(selected) {
-      for (const tab of tabs) {
-        const active = tab === selected;
-        tab.setAttribute('aria-selected', String(active));
-        tab.tabIndex = active ? 0 : -1;
-        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
-      }
-    }
-
-    tabs.forEach((tab, index) => {
-      tab.addEventListener('click', () => selectOwnerTab(tab));
-      tab.addEventListener('keydown', (event) => {
-        const indices = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
-          ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
-        if (!Object.hasOwn(indices, event.key)) return;
-        event.preventDefault();
-        const selected = tabs[indices[event.key]];
-        selectOwnerTab(selected);
-        selected.focus();
-      });
-    });
-
-    function esc(str) {
-      return String(str ?? '').replace(/[&<>"']/g, s => ({
-        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-      }[s]));
-    }
-
-    function showBanner(msg, kind = 'info') {
-      banner.textContent = msg;
-      banner.className = 'banner ' + (kind === 'error' ? 'banner-error' : 'banner-info');
-      banner.classList.remove('hidden');
-    }
-
-    function setAuthenticatedUI(isAuthed) {
-      loginSection.classList.toggle('hidden', isAuthed);
-      dashSection.classList.toggle('hidden', !isAuthed);
-      refreshBtn.classList.toggle('hidden', !isAuthed);
-      demoBtn.classList.toggle('hidden', !isAuthed);
-      logoutBtn.classList.toggle('hidden', !isAuthed);
-    }
-
-    async function apiJson(url, options = {}) {
-      const res = await fetch(url, {
-        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-        ...options,
-      });
-      const data = await res.json().catch(() => ({}));
-      return { ok: res.ok, status: res.status, data };
-    }
-
-    function renderDashboard(d) {
-      setAuthenticatedUI(true);
-      demoBanner.classList.toggle('hidden', !d.demo_history_active);
-
-      const analytics = d.analytics || { items: [], candidates: [], slow_moving_items: [] };
-      const items = analytics.items || [];
-      const selectedSku = photoProductSelect.value;
-      photoProductSelect.replaceChildren(new Option('Choose a product', ''),
-        ...items.map(item => new Option(`${item.name} (${item.sku})`, item.sku)));
-      if (items.some(item => item.sku === selectedSku)) photoProductSelect.value = selectedSku;
-      const incomingTotal = items.reduce((acc, x) => acc + (x.confirmed_incoming || 0), 0);
-      const stockoutCount = items.filter(x => x.stockout_warning).length;
-
-      document.getElementById('kpi-grid').innerHTML = `
-        <div class="kpi"><div class="kpi-label">Tracked SKUs</div><div class="kpi-value">${items.length}</div></div>
-        <div class="kpi"><div class="kpi-label">Reorder Candidates</div><div class="kpi-value">${analytics.candidate_count || 0}</div></div>
-        <div class="kpi"><div class="kpi-label">Confirmed Incoming</div><div class="kpi-value">${incomingTotal}</div></div>
-        <div class="kpi"><div class="kpi-label">Stockout Warnings</div><div class="kpi-value">${stockoutCount}</div></div>
-        <div class="kpi"><div class="kpi-label">Slow-Moving SKUs</div><div class="kpi-value">${analytics.slow_moving_count || 0}</div></div>
-      `;
-
-      document.getElementById('sku-metrics-body').innerHTML = items.map(item => {
-        const rateText = item.daily_sales_rate === null ? '—' : `${item.daily_sales_rate}/day`;
-        const demandBadge = item.demand_source === 'configured_fallback'
-          ? '<span class="badge badge-warn">Configured fallback (sparse)</span>'
-          : item.demand_source === 'observed_zero_sales'
-          ? '<span class="badge">Zero sales tracked</span>'
-          : '<span class="badge badge-ok">28d observed demand</span>';
-        const stockoutBadge = item.stockout_warning
-          ? `<span class="badge badge-danger">Stockout ${item.stockout_days}d</span>`
-          : '';
-        const ltBadge = item.lead_time_source === 'observed'
-          ? `<span class="badge badge-info">Observed (${item.lead_time_samples} rcpts)</span>`
-          : '<span class="badge">Configured default</span>';
-
-        const reorderBtn = item.recommended_reorder_qty > 0
-          ? `<button class="btn btn-primary" onclick="createDraft('${esc(item.sku)}', ${item.target_stock}, ${item.recommended_reorder_qty})">${item.active_draft ? 'Reuse Draft' : 'Create Draft'} (${item.recommended_reorder_qty})</button>`
-          : (item.confirmed_incoming > 0
-            ? `<span class="badge badge-info">Incoming ${item.confirmed_incoming} covers ROP</span>`
-            : '<span class="badge badge-ok">Healthy</span>');
-
-        return `
-          <tr>
-            <td><strong>${esc(item.name)}</strong><br><span class="muted">${esc(item.sku)} · Pack ${item.pack_size_qty}</span></td>
-            <td><strong>${rateText}</strong><br>${demandBadge} ${stockoutBadge}</td>
-            <td><strong>${item.effective_lead_time_days}d</strong> (+${item.safety_buffer_days}d buf / ${item.review_interval_days}d rev)<br>${ltBadge}</td>
-            <td>On hand: <strong>${item.on_hand}</strong><br>Incoming: <strong>${item.confirmed_incoming}</strong><br><span class="muted">Position: ${item.inventory_position}</span></td>
-            <td>ROP: <strong>${item.reorder_point}</strong><br>Target: <strong>${item.target_stock}</strong></td>
-            <td>${item.days_of_stock_left === null ? '—' : item.days_of_stock_left + 'd'}</td>
-            <td>${reorderBtn}</td>
-            <td>
-              <form class="inline-form" onsubmit="return adjustStock(event, '${esc(item.sku)}')">
-                <input type="number" name="delta" value="1" step="1" aria-label="Stock delta for ${esc(item.sku)}" />
-                <button type="submit" class="btn">Adjust</button>
-              </form>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      const slowList = analytics.slow_moving_items || [];
-      document.getElementById('slow-moving-list').innerHTML = slowList.length
-        ? slowList.map(s => `<span class="badge badge-warn" style="margin-right:6px;">${esc(s.name)} (On hand: ${s.on_hand}, Available: ${s.available_days}d, Rate: ${s.daily_sales_rate}/day)</span>`).join('')
-        : '<span class="muted">No slow-moving items in the current 28-day window.</span>';
-
-      const drafts = d.supplier_drafts || [];
-      document.getElementById('drafts-body').innerHTML = drafts.length ? drafts.map(dr => {
-        const badgeClass = dr.status === 'received' ? 'badge-ok'
-          : dr.status === 'ordered' ? 'badge-info' : 'badge-warn';
-        let actionHtml = '<span class="muted">Completed</span>';
-        if (dr.status === 'draft' || dr.status === 'draft_pending_approval') {
-          actionHtml = `
-            <form class="inline-form" onsubmit="return markOrdered(event, '${esc(dr.draft_id)}')">
-              <input type="number" min="1" name="qty" value="${dr.suggested_qty}" />
-              <button type="submit" class="btn btn-primary">Mark Ordered</button>
-            </form>
-            ${dr.inventree_line_id ? '' : `<button type="button" class="btn" data-inventree-draft="${esc(dr.draft_id)}">${dr.inventree_reference ? 'Retry InvenTree Export' : 'Export to InvenTree'}</button>`}`;
-        } else if (dr.status === 'ordered') {
-          actionHtml = `
-            <form class="inline-form" onsubmit="return receiveOrder(event, '${esc(dr.draft_id)}')">
-              <input type="number" min="1" name="qty" value="${dr.ordered_qty}" />
-              <button type="submit" class="btn btn-primary">Receive Stock</button>
-            </form>`;
-        }
-        const exportDetails = dr.inventree_reference
-          ? `<br><span class="muted">InvenTree ${esc(dr.inventree_reference)}${dr.inventree_order_id ? ` · PO #${esc(dr.inventree_order_id)}` : ''}
-             · ${dr.inventree_line_id ? `Qty ${esc(dr.inventree_quantity)}` : 'Export incomplete'}</span>`
-          : '';
-        return `
-          <tr>
-            <td><strong>${esc(dr.draft_id)}</strong><br><span class="muted">${esc(dr.created_at)}</span></td>
-            <td>${esc(dr.product_name)}<br><span class="muted">${esc(dr.sku)}</span></td>
-            <td>Sug: ${dr.suggested_qty} / Ord: ${dr.ordered_qty} / Rec: ${dr.received_qty}</td>
-            <td><span class="badge ${badgeClass}">${dr.status === 'draft_pending_approval' || dr.status === 'draft' ? 'Draft' : esc(dr.status)}</span>${exportDetails}</td>
-            <td><span class="muted">${esc((dr.message || '').slice(0, 110))}</span></td>
-            <td>${actionHtml}</td>
-          </tr>
-        `;
-      }).join('') : '<tr><td colspan="6" class="muted">No supplier drafts or orders yet.</td></tr>';
-
-      const movs = d.stock_movements || [];
-      document.getElementById('movements-body').innerHTML = movs.length ? movs.map(m => `
-        <tr>
-          <td><span class="badge">${esc(m.movement_type)}</span></td>
-          <td>${esc(m.product_name)} <span class="muted">(${esc(m.sku)})</span></td>
-          <td><strong>${m.qty_delta > 0 ? '+' + m.qty_delta : m.qty_delta}</strong></td>
-          <td>${m.stock_before} → <strong>${m.stock_after}</strong></td>
-          <td>${esc(m.source_ref)} <span class="muted">${esc(m.notes)}</span></td>
-          <td class="muted">${esc(m.created_at)}</td>
-        </tr>
-      `).join('') : '<tr><td colspan="6" class="muted">No recorded stock movements yet.</td></tr>';
-
-      document.getElementById('trace-pre').textContent = JSON.stringify(d.mcp_trace || [], null, 2);
-    }
-
-    async function loadDashboard() {
-      const res = await apiJson('/api/owner/dashboard');
-      if (res.status === 401) {
-        setAuthenticatedUI(false);
-        return;
-      }
-      if (!res.ok) {
-        showBanner(res.data.error || 'Failed to load owner dashboard.', 'error');
-        return;
-      }
-      renderDashboard(res.data);
-    }
-
-    async function saveProduct(event, errorId, replacingPhoto = false) {
-      event.preventDefault();
-      const form = event.currentTarget;
-      const button = form.querySelector('[type="submit"]');
-      const error = document.getElementById(errorId);
-      const invalid = form.querySelector('[aria-invalid="true"]');
-      invalid?.removeAttribute('aria-invalid');
-      invalid?.removeAttribute('aria-errormessage');
-      error.hidden = true;
-
-      function showError(message, fieldName) {
-        const field = fieldName && form.elements.namedItem(fieldName);
-        error.textContent = message;
-        error.hidden = false;
-        if (field instanceof HTMLElement) {
-          const details = field.closest('details');
-          if (details) details.open = true;
-          field.setAttribute('aria-invalid', 'true');
-          field.setAttribute('aria-errormessage', errorId);
-          field.focus();
-        }
-      }
-
-      const data = new FormData(form);
-      if (data.get('photo')?.size > 5 * 1024 * 1024) {
-        showError('Upload a photo up to 5 MB.', 'photo');
-        return;
-      }
-      const url = replacingPhoto
-        ? `/api/owner/products/${encodeURIComponent(data.get('sku'))}/photo`
-        : '/api/owner/products';
-      if (replacingPhoto) data.delete('sku');
-      button.disabled = true;
-      try {
-        const response = await fetch(url, { method: 'POST', body: data });
-        const result = await response.json();
-        if (!response.ok) {
-          if (response.status === 401) setAuthenticatedUI(false);
-          else showError(result.message || 'Could not save the product.', result.field);
-          return;
-        }
-        form.reset();
-        renderDashboard(result.dashboard);
-        if (replacingPhoto) photoProductSelect.value = result.product.sku;
-        showBanner(replacingPhoto ? 'Product photo saved.' : 'Product added to the shop.');
-      } catch {
-        showError('Could not confirm the save. Refresh the dashboard to check.');
-      } finally {
-        button.disabled = false;
-      }
-    }
-
-    document.getElementById('add-product-form').addEventListener('submit',
-      event => saveProduct(event, 'add-product-error'));
-    document.getElementById('product-photo-form').addEventListener('submit',
-      event => saveProduct(event, 'product-photo-error', true));
-
-    document.getElementById('drafts-body').addEventListener('click', async (event) => {
-      const button = event.target.closest('button[data-inventree-draft]');
-      if (!button || button.disabled) return;
-      button.disabled = true;
-      try {
-        const draftId = encodeURIComponent(button.dataset.inventreeDraft);
-        const res = await apiJson(`/api/owner/orders/${draftId}/export`, { method: 'POST' });
-        if (!res.ok) {
-          await loadDashboard();
-          if (res.status !== 401) showBanner(res.data.message || 'InvenTree export failed. Try again.', 'error');
-          return;
-        }
-        renderDashboard(res.data.dashboard);
-        showBanner(`Exported pending InvenTree PO #${res.data.export.inventree_order_id} (${res.data.export.inventree_reference}).`);
-      } catch {
-        showBanner('Could not confirm the InvenTree export. Retry to check its status.', 'error');
-      } finally {
-        button.disabled = false;
-      }
-    });
-
-    loginForm.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      loginError.textContent = '';
-      const res = await apiJson('/api/owner/login', {
-        method: 'POST',
-        body: JSON.stringify({ token: tokenInput.value.trim() }),
-      });
-      if (!res.ok) {
-        loginError.textContent = 'Invalid owner token.';
-        return;
-      }
-      tokenInput.value = '';
-      await loadDashboard();
-    });
-
-    logoutBtn.addEventListener('click', async () => {
-      await apiJson('/api/owner/logout', { method: 'POST', body: '{}' });
-      setAuthenticatedUI(false);
-      showBanner('Signed out of owner console.', 'info');
-    });
-
-    refreshBtn.addEventListener('click', loadDashboard);
-
-    demoBtn.addEventListener('click', async () => {
-      const res = await apiJson('/api/owner/demo-history', { method: 'POST', body: '{}' });
-      if (!res.ok) {
-        showBanner(res.data.error || 'Failed to load demo history.', 'error');
-        return;
-      }
-      renderDashboard(res.data.dashboard);
-      showBanner('Loaded synthetic 28-day demo history.', 'info');
-    });
-
-    window.createDraft = async function(sku, targetStock, suggestedQty) {
-      const res = await apiJson('/api/owner/drafts', {
-        method: 'POST',
-        body: JSON.stringify({ sku, target_stock: targetStock, suggested_qty: suggestedQty }),
-      });
-      if (!res.ok) {
-        showBanner(res.data.error || 'Could not create draft.', 'error');
-        return;
-      }
-      renderDashboard(res.data.dashboard);
-      const reused = res.data.draft.reused_existing ? 'Reused pending draft' : 'Created draft';
-      showBanner(`${reused} ${res.data.draft.draft_id} for ${sku}.`, 'info');
-    };
-
-    window.markOrdered = async function(e, draftId) {
-      e.preventDefault();
-      const qty = Number(e.target.qty.value);
-      const res = await apiJson(`/api/owner/orders/${encodeURIComponent(draftId)}/order`, {
-        method: 'POST',
-        body: JSON.stringify({ ordered_qty: qty }),
-      });
-      if (!res.ok) {
-        showBanner(res.data.error || 'Could not mark order placed.', 'error');
-        return false;
-      }
-      renderDashboard(res.data.dashboard);
-      showBanner(`Marked ${draftId} ordered (${qty} units incoming).`, 'info');
-      return false;
-    };
-
-    window.receiveOrder = async function(e, draftId) {
-      e.preventDefault();
-      const qty = Number(e.target.qty.value);
-      const res = await apiJson(`/api/owner/orders/${encodeURIComponent(draftId)}/receive`, {
-        method: 'POST',
-        body: JSON.stringify({ received_qty: qty, idempotency_key: `ui-rcpt-${draftId}` }),
-      });
-      if (!res.ok) {
-        showBanner(res.data.error || 'Could not receive order.', 'error');
-        return false;
-      }
-      renderDashboard(res.data.dashboard);
-      showBanner(`Received delivery for ${draftId}. On-hand updated cleanly.`, 'info');
-      return false;
-    };
-
-    window.adjustStock = async function(e, sku) {
-      e.preventDefault();
-      const delta = Number(e.target.delta.value);
-      const res = await apiJson('/api/owner/adjust', {
-        method: 'POST',
-        body: JSON.stringify({ sku, qty_delta: delta, reason: 'Owner dashboard adjustment' }),
-      });
-      if (!res.ok) {
-        showBanner(res.data.error || 'Adjustment failed.', 'error');
-        return false;
-      }
-      renderDashboard(res.data.dashboard);
-      showBanner(`Adjusted ${sku} stock by ${delta > 0 ? '+' + delta : delta}.`, 'info');
-      return false;
-    };
-
-    loadDashboard();
-  </script>
+  <script src="/static/owner.js" defer></script>
 </body>
 </html>

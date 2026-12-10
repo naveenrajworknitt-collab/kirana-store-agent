@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import json
+import logging
+import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, ConfigDict, Field
 
+from kirana.cloud_config import PersistenceConflict
 from kirana.db import get_connection, log_audit
-from kirana.security import verify_scope_token
+from kirana.security import customer_checkout_key, verify_scope_token
 
 server = MCPServer("billing", log_level="WARNING")
+_AUDIT = logging.getLogger("kirana.audit")
 
 
 class OrderLineInput(BaseModel):
@@ -47,7 +52,7 @@ def create_quote(items: list[OrderLineInput]) -> dict[str, Any]:
         for sku, qty in merged:
             row = conn.execute("SELECT * FROM products WHERE sku = ?;", (sku,)).fetchone()
             if row is None:
-                log_audit(conn, "billing", "create_quote", "billing:quote", "error", f"unknown_sku={sku}")
+                log_audit(conn, "billing", "create_quote", "billing:quote", "error", "unknown_sku")
                 return {"ok": False, "error": "UNKNOWN_SKU", "sku": sku}
             stock_qty = int(row["stock_qty"])
             unit_price = float(row["unit_price"])
@@ -108,9 +113,26 @@ def checkout_order(
     idempotency_key: str,
     confirmed: bool,
     scope_token: str,
+    cart_revision: int | None = None,
 ) -> dict[str, Any]:
     """Recheck stock, deduct inventory, and persist order atomically with idempotency protection."""
-    with get_connection() as conn:
+    for _ in range(3):
+        try:
+            return _checkout_order(customer_id, items, idempotency_key, confirmed, scope_token, cart_revision)
+        except PersistenceConflict:
+            continue
+    return {"ok": False, "error": "TOOL_FAILED", "message": "The store is busy. Retry the same checkout."}
+
+
+def _checkout_order(
+    customer_id: str,
+    items: list[OrderLineInput],
+    idempotency_key: str,
+    confirmed: bool,
+    scope_token: str,
+    cart_revision: int | None,
+) -> dict[str, Any]:
+    with closing(get_connection()) as conn:
         if not confirmed:
             log_audit(conn, "billing", "checkout_order", "billing:checkout", "blocked", "confirmed=False")
             return {
@@ -119,7 +141,9 @@ def checkout_order(
                 "message": "Explicit customer confirmation is required before checkout.",
             }
 
-        if not verify_scope_token(scope_token, "billing:checkout"):
+        if not verify_scope_token(scope_token, "billing:checkout") or (
+            (subject := scope_token.split("|", 2)[1]).startswith("customer-") and subject != f"customer-{customer_id}"
+        ):
             log_audit(conn, "billing", "checkout_order", "billing:checkout", "denied", "invalid_scope_token")
             return {
                 "ok": False,
@@ -143,19 +167,20 @@ def checkout_order(
                 (idempotency_key,),
             ).fetchone()
             if existing is not None:
+                if existing["customer_id"] != customer_id:
+                    conn.execute("ROLLBACK;")
+                    _AUDIT.warning("event=checkout_denied reason=replay_identity")
+                    return {"ok": False, "error": "IDEMPOTENCY_CONFLICT"}
                 existing_items = conn.execute(
-                    "SELECT sku, product_name, quantity, unit_price, line_total FROM customer_order_items WHERE order_id = ?;",
+                    "SELECT sku, product_name, quantity, unit_price, line_total FROM customer_order_items WHERE order_id = ? ORDER BY id;",
                     (existing["order_id"],),
                 ).fetchall()
-                conn.execute("COMMIT;")
-                log_audit(
-                    conn,
-                    "billing",
-                    "checkout_order",
-                    "billing:checkout",
-                    "idempotent_replay",
-                    f"order_id={existing['order_id']} idem={idempotency_key}",
-                )
+                if {line["sku"]: line["quantity"] for line in existing_items} != dict(merged):
+                    conn.execute("ROLLBACK;")
+                    _AUDIT.warning("event=checkout_denied reason=replay_items")
+                    return {"ok": False, "error": "IDEMPOTENCY_CONFLICT"}
+                # A read-only replay should not change the Firestore store revision.
+                conn.execute("ROLLBACK;")
                 return {
                     "ok": True,
                     "already_processed": True,
@@ -166,6 +191,10 @@ def checkout_order(
                     "low_stock_items": [],
                     "message": "Order already confirmed earlier; stock was not deducted again.",
                 }
+
+            if cart_revision is not None and not _current_cart_matches(conn, customer_id, cart_revision, idempotency_key, merged):
+                conn.execute("ROLLBACK;")
+                return {"ok": False, "error": "CART_CHANGED"}
 
             customer_row = conn.execute(
                 "SELECT customer_id FROM customers WHERE customer_id = ?;",
@@ -286,7 +315,8 @@ def checkout_order(
             )
             conn.execute("COMMIT;")
         except Exception:
-            conn.execute("ROLLBACK;")
+            if conn.in_transaction:
+                conn.rollback()
             raise
 
     return {
@@ -299,6 +329,22 @@ def checkout_order(
         "items": order_lines,
         "low_stock_items": low_stock_items,
     }
+
+
+def _current_cart_matches(
+    conn: sqlite3.Connection, customer_id: str, version: int, idempotency_key: str, merged: list[tuple[str, int]]
+) -> bool:
+    row = conn.execute(
+        "SELECT state_json FROM customer_portal_state WHERE customer_id = ? AND version = ?",
+        (customer_id, version),
+    ).fetchone()
+    if row is None:
+        return False
+    state = json.loads(row["state_json"])
+    cycle = state.get("cart_cycle")
+    if not isinstance(cycle, str) or customer_checkout_key(customer_id, cycle) != idempotency_key:
+        return False
+    return {sku: item["quantity"] for sku, item in state["cart"].items()} == dict(merged)
 
 
 @server.resource("kirana://billing/orders/{order_id}", mime_type="application/json")

@@ -93,16 +93,26 @@ Runs:
 # Commands inside REPL: /stock, /drafts, /trace, /reset, /quit
 ```
 
-### Lightweight Web UI (Post-CLI)
+### Customer and owner web portals
+
 ```bash
-read -rsp 'Kirana owner token: ' KIRANA_OWNER_TOKEN; printf '\n'
-export KIRANA_OWNER_TOKEN
+.venv/bin/python -m kirana.accounts create-owner owner@example.com
 .venv/bin/kirana-web
 ```
 
-Open the [owner dashboard](http://127.0.0.1:8000/owner), sign in, and select **Products → Add product**. Opening stock is recorded in the inventory ledger when the product is created. Refresh the [customer shop](http://127.0.0.1:8000/) to find the product by name or SKU.
+The owner setup command asks for a password at the terminal. There is no default owner account. Use `KIRANA_DB_PATH` to select another SQLite file. Open the [customer shop](http://127.0.0.1:8000/) to browse the catalog, create an account, and sign in to use the bag, Hinglish assistant, and order history. **My orders** opens itemized invoices at the prices recorded when each order was placed. The same account shares its bag and recent assistant history across browsers. The server keeps the most recent 32 conversation messages.
 
-Photos are optional. Use **Update product photo** to change the image for an existing SKU. JPEG, PNG, and WebP uploads up to 5 MB are stored in a directory beside SQLite. With the default database, back up `data/kirana.photos/` alongside `data/kirana.db`. New products start with an unassigned supplier and can be stocked and sold without an InvenTree connection.
+Sign in at the [owner dashboard](http://127.0.0.1:8000/owner) using the provisioned owner email and password. The dashboard manages products, photos, prices, inventory, supplier drafts, and store sales. JPEG, PNG, and WebP photos up to 5 MB are optional. Opening stock is recorded in the ledger in the same transaction as product creation. Back up `data/kirana.db` and its `data/kirana.photos/` directory together. If the owner's password needs replacing, run `python -m kirana.accounts reset-owner-password owner@example.com` from a trusted operator shell to rotate it and revoke its sessions.
+
+The server enforces role and order ownership checks. Sessions use expiring, revocable HTTP-only cookies, with Secure cookies and HTTPS on Cloud Run. Passwords are salted and hashed with scrypt. Auth and assistant rate limits are durable. Customer agents can read only their permitted catalog and history tools, and only a trusted checkout path can authorize a purchase. Legacy guest orders stay visible to the owner. They are never assigned to a new customer account by email or display name.
+
+For the old guest demo and synthetic history, use a separate local database. Demo mode accepts the local owner token and should only be run on loopback. The CLI demo and reset commands refuse to reset a database with registered accounts.
+
+```bash
+read -rsp 'Local demo owner token: ' KIRANA_OWNER_TOKEN; printf '\n'
+export KIRANA_OWNER_TOKEN
+KIRANA_LEGACY_DEMO=1 KIRANA_DB_PATH=data/demo.db .venv/bin/kirana-web
+```
 
 ### Google Cloud Run
 
@@ -119,7 +129,7 @@ gitleaks git --no-banner -v
 
 ## 5. Optional InvenTree purchase-order export
 
-In **/owner**, use **Export to InvenTree** on a pending supplier draft. The export creates a pending purchase order and a line for the saved draft quantity. The draft row shows the InvenTree reference, order ID, and exported quantity. Use **Mark Ordered** separately when you confirm the order locally. SQLite owns shop stock, checkout, the inventory ledger, and recommendations. Export calls only the InvenTree purchase-order API and does not send supplier messages.
+In **/owner**, use **Export to InvenTree** on a pending supplier draft. The export creates a pending purchase order and a line for the saved draft quantity. The draft row shows the InvenTree reference, order ID, and exported quantity. Use **Mark Ordered** separately when you confirm the order locally. Shop stock, checkout, the inventory ledger, and recommendations remain in the store database. Export calls only the InvenTree purchase-order API and does not send supplier messages.
 
 ### Run InvenTree locally with Docker
 
@@ -145,12 +155,11 @@ export KIRANA_INVENTREE_URL=http://127.0.0.1:1337
 read -rsp 'InvenTree API token: ' KIRANA_INVENTREE_TOKEN; printf '\n'
 export KIRANA_INVENTREE_TOKEN
 export KIRANA_INVENTREE_SKU_MAP='{"maggi_70g":{"supplier_id":"sup_nestle","company_id":7,"supplier_part_id":12}}'
-read -rsp 'Kirana owner token: ' KIRANA_OWNER_TOKEN; printf '\n'
-export KIRANA_OWNER_TOKEN
+# Use the password-protected owner portal, or choose the separate legacy demo above.
 .venv/bin/kirana-web
 ```
 
-Each SKU entry binds the saved Kirana supplier ID to a specific InvenTree supplier company and supplier part. Keep credentials out of Git. The local demo runs with the InvenTree variables unset. For a synthetic 24-packet check, use **Load Synthetic Demo History (28d)** on a disposable Kirana database, create the Maggi draft, and export it from **/owner**.
+Each SKU entry binds the saved Kirana supplier ID to a specific InvenTree supplier company and supplier part. Keep credentials out of Git. The local demo runs with the InvenTree variables unset. For a synthetic 24-packet check, use **Load Synthetic Demo History (28d)** in the disposable legacy demo, create the Maggi draft, and export it from **/owner**.
 
 An incomplete export can be retried from the same draft. Kirana reconciles the exact `KIRANA-<draft_id>` order reference and its `-LINE` item reference, using the quantity recorded when export started. If a write times out and its record stays absent, verify the request has finished on the InvenTree server before manually creating the missing pending order or line with the same reference, supplier part, and quantity. Then retry in Kirana to link it. Keep the original server and mapping in place while completing the export.
 
@@ -158,7 +167,7 @@ Mocked API tests are in `tests/test_inventree.py`. The owner-route authenticatio
 
 ---
 
-## 6. Verified Results
+## 6. Original hackathon demo results
 
 - **Automated Test Suite (`.venv/bin/pytest -v`):** **11 passed** across:
   - `tests/test_db_and_security.py` (3 tests: seed dataset, prompt-injection detection, HMAC scope tokens)
