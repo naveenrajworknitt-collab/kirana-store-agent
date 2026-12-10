@@ -37,6 +37,7 @@ SERVER_MODULES: dict[str, str] = {
     "customer_history": "kirana.servers.customer_server",
     "billing": "kirana.servers.billing_server",
     "supplier_comms": "kirana.servers.supplier_server",
+    "inventory_analytics": "kirana.servers.inventory_analytics_server",
 }
 
 

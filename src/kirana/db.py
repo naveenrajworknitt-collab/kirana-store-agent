@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 from kirana.security import redact_sensitive
 
@@ -52,7 +53,12 @@ def init_schema(conn: sqlite3.Connection) -> None:
             unit_price REAL NOT NULL CHECK(unit_price >= 0),
             stock_qty INTEGER NOT NULL CHECK(stock_qty >= 0),
             reorder_threshold INTEGER NOT NULL CHECK(reorder_threshold >= 0),
-            supplier_id TEXT NOT NULL REFERENCES suppliers(supplier_id)
+            supplier_id TEXT NOT NULL REFERENCES suppliers(supplier_id),
+            lead_time_days INTEGER NOT NULL DEFAULT 3 CHECK(lead_time_days >= 0),
+            safety_buffer_days INTEGER NOT NULL DEFAULT 2 CHECK(safety_buffer_days >= 0),
+            review_interval_days INTEGER NOT NULL DEFAULT 2 CHECK(review_interval_days >= 0),
+            pack_size_qty INTEGER NOT NULL DEFAULT 6 CHECK(pack_size_qty >= 1),
+            tracked_since TEXT NOT NULL DEFAULT ''
         );
 
         CREATE TABLE IF NOT EXISTS customers (
@@ -87,11 +93,32 @@ def init_schema(conn: sqlite3.Connection) -> None:
             product_name TEXT NOT NULL,
             current_stock INTEGER NOT NULL,
             suggested_qty INTEGER NOT NULL,
+            ordered_qty INTEGER NOT NULL DEFAULT 0 CHECK(ordered_qty >= 0),
+            received_qty INTEGER NOT NULL DEFAULT 0 CHECK(received_qty >= 0),
             message TEXT NOT NULL,
             status TEXT NOT NULL,
             file_path TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            ordered_at TEXT,
+            received_at TEXT,
+            receipt_idempotency_key TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS stock_movements (
+            movement_id TEXT PRIMARY KEY,
+            sku TEXT NOT NULL REFERENCES products(sku),
+            movement_type TEXT NOT NULL CHECK(movement_type IN ('sale', 'restock', 'adjustment')),
+            qty_delta INTEGER NOT NULL,
+            stock_before INTEGER NOT NULL CHECK(stock_before >= 0),
+            stock_after INTEGER NOT NULL CHECK(stock_after >= 0),
+            source_ref TEXT NOT NULL,
+            notes TEXT NOT NULL DEFAULT '',
+            idempotency_key TEXT UNIQUE,
             created_at TEXT NOT NULL
         );
+
+        CREATE INDEX IF NOT EXISTS idx_stock_movements_sku_created
+            ON stock_movements(sku, created_at);
 
         CREATE TABLE IF NOT EXISTS audit_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,6 +131,38 @@ def init_schema(conn: sqlite3.Connection) -> None:
         );
         """
     )
+    _ensure_schema_columns(conn)
+
+
+def _ensure_schema_columns(conn: sqlite3.Connection) -> None:
+    """Safely add new inventory-management columns to pre-existing SQLite databases."""
+    product_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(products);").fetchall()
+    }
+    product_migrations = {
+        "lead_time_days": "INTEGER NOT NULL DEFAULT 3 CHECK(lead_time_days >= 0)",
+        "safety_buffer_days": "INTEGER NOT NULL DEFAULT 2 CHECK(safety_buffer_days >= 0)",
+        "review_interval_days": "INTEGER NOT NULL DEFAULT 2 CHECK(review_interval_days >= 0)",
+        "pack_size_qty": "INTEGER NOT NULL DEFAULT 6 CHECK(pack_size_qty >= 1)",
+        "tracked_since": "TEXT NOT NULL DEFAULT ''",
+    }
+    for col, ddl in product_migrations.items():
+        if col not in product_cols:
+            conn.execute(f"ALTER TABLE products ADD COLUMN {col} {ddl};")
+
+    draft_cols = {
+        row["name"] for row in conn.execute("PRAGMA table_info(supplier_drafts);").fetchall()
+    }
+    draft_migrations = {
+        "ordered_qty": "INTEGER NOT NULL DEFAULT 0 CHECK(ordered_qty >= 0)",
+        "received_qty": "INTEGER NOT NULL DEFAULT 0 CHECK(received_qty >= 0)",
+        "ordered_at": "TEXT",
+        "received_at": "TEXT",
+        "receipt_idempotency_key": "TEXT",
+    }
+    for col, ddl in draft_migrations.items():
+        if col not in draft_cols:
+            conn.execute(f"ALTER TABLE supplier_drafts ADD COLUMN {col} {ddl};")
 
 
 def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path:
@@ -115,6 +174,7 @@ def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path
             conn.execute("BEGIN IMMEDIATE;")
             try:
                 conn.execute("DELETE FROM audit_log;")
+                conn.execute("DELETE FROM stock_movements;")
                 conn.execute("DELETE FROM supplier_drafts;")
                 conn.execute("DELETE FROM customer_order_items;")
                 conn.execute("DELETE FROM customer_orders;")
@@ -226,14 +286,16 @@ def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path
                 "INSERT INTO suppliers (supplier_id, name, contact) VALUES (?, ?, ?);",
                 suppliers,
             )
+            tracked_now = datetime.now(timezone.utc).isoformat()
             conn.executemany(
                 """
                 INSERT INTO products (
                     sku, name, aliases_json, category, unit,
-                    unit_price, stock_qty, reorder_threshold, supplier_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    unit_price, stock_qty, reorder_threshold, supplier_id,
+                    lead_time_days, safety_buffer_days, review_interval_days, pack_size_qty, tracked_since
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 3, 2, 2, 6, ?);
                 """,
-                products,
+                [(*row, tracked_now) for row in products],
             )
             conn.executemany(
                 "INSERT INTO customers (customer_id, name, phone) VALUES (?, ?, ?);",
@@ -264,6 +326,134 @@ def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path
             raise
 
     return resolved
+
+
+def load_demo_analytics_history(db_path: Path | str | None = None) -> dict[str, Any]:
+    """Load clearly labeled synthetic 28-day demo sales and supplier history for owner demos."""
+    resolved = seed_database(db_path, reset=True)
+    now = datetime.now(timezone.utc)
+
+    with get_connection(resolved) as conn:
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            # 1) maggi_70g: exact 4/day velocity over 7 tracked days, stock=4 -> ROP=20, target=28, reorder=24
+            conn.execute(
+                """
+                UPDATE products
+                SET stock_qty = 4,
+                    lead_time_days = 3,
+                    safety_buffer_days = 2,
+                    review_interval_days = 2,
+                    pack_size_qty = 6,
+                    tracked_since = ?
+                WHERE sku = 'maggi_70g';
+                """,
+                ((now - timedelta(days=7)).isoformat(),),
+            )
+            conn.execute("DELETE FROM customer_order_items WHERE sku = 'maggi_70g' AND order_id = 'ORD-SEED-001';")
+            for day_offset in range(1, 8):
+                ts = (now - timedelta(days=day_offset)).isoformat()
+                conn.execute(
+                    """
+                    INSERT INTO stock_movements (
+                        movement_id, sku, movement_type, qty_delta, stock_before, stock_after,
+                        source_ref, notes, idempotency_key, created_at
+                    )
+                    VALUES (?, 'maggi_70g', 'sale', -4, 8, 4, ?, 'Synthetic demo history (4/day)', ?, ?);
+                    """,
+                    (
+                        f"MOV-DEMO-MAGGI-{day_offset}",
+                        f"ORD-DEMO-MAGGI-{day_offset}",
+                        f"demo-maggi-{day_offset}",
+                        ts,
+                    ),
+                )
+
+            # 2) amul_milk_500ml: observed 1-day dairy lead time across 2 received demo orders, 3/day velocity
+            conn.execute(
+                """
+                UPDATE products
+                SET stock_qty = 12,
+                    lead_time_days = 2,
+                    safety_buffer_days = 1,
+                    review_interval_days = 2,
+                    pack_size_qty = 6,
+                    tracked_since = ?
+                WHERE sku = 'amul_milk_500ml';
+                """,
+                ((now - timedelta(days=14)).isoformat(),),
+            )
+            for day_offset in range(1, 15):
+                ts = (now - timedelta(days=day_offset)).isoformat()
+                conn.execute(
+                    """
+                    INSERT INTO stock_movements (
+                        movement_id, sku, movement_type, qty_delta, stock_before, stock_after,
+                        source_ref, notes, idempotency_key, created_at
+                    )
+                    VALUES (?, 'amul_milk_500ml', 'sale', -3, 15, 12, ?, 'Synthetic demo history (3/day)', ?, ?);
+                    """,
+                    (
+                        f"MOV-DEMO-MILK-{day_offset}",
+                        f"ORD-DEMO-MILK-{day_offset}",
+                        f"demo-milk-{day_offset}",
+                        ts,
+                    ),
+                )
+            conn.execute(
+                """
+                INSERT INTO supplier_drafts (
+                    draft_id, supplier_id, sku, product_name, current_stock, suggested_qty,
+                    ordered_qty, received_qty, message, status, file_path, created_at, ordered_at, received_at
+                )
+                VALUES
+                    ('DRF-DEMO-MILK-1', 'sup_amul', 'amul_milk_500ml', 'Amul Taaza Milk 500ml', 6, 18, 18, 18, 'Demo observed lead time 1d', 'received', '', ?, ?, ?),
+                    ('DRF-DEMO-MILK-2', 'sup_amul', 'amul_milk_500ml', 'Amul Taaza Milk 500ml', 6, 18, 18, 18, 'Demo observed lead time 1d', 'received', '', ?, ?, ?);
+                """,
+                (
+                    (now - timedelta(days=12)).isoformat(),
+                    (now - timedelta(days=12)).isoformat(),
+                    (now - timedelta(days=11)).isoformat(),
+                    (now - timedelta(days=5)).isoformat(),
+                    (now - timedelta(days=5)).isoformat(),
+                    (now - timedelta(days=4)).isoformat(),
+                ),
+            )
+
+            # 3) parle_g_100g: stockout warning example (stocked out on shelf, tracked 10 days)
+            conn.execute(
+                "UPDATE products SET stock_qty = 0, tracked_since = ? WHERE sku = 'parle_g_100g';",
+                ((now - timedelta(days=10)).isoformat(),),
+            )
+
+            # 4) tata_salt_1kg: tracked 21 days with zero sales -> slow-moving stock
+            conn.execute(
+                "UPDATE products SET stock_qty = 15, tracked_since = ? WHERE sku = 'tata_salt_1kg';",
+                ((now - timedelta(days=21)).isoformat(),),
+            )
+
+            # 5) good_day_100g: newly tracked today -> sparse history configured fallback
+            conn.execute(
+                "UPDATE products SET stock_qty = 10, tracked_since = ? WHERE sku = 'good_day_100g';",
+                (now.isoformat(),),
+            )
+            conn.commit()
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+
+    return {
+        "loaded": True,
+        "label": "Synthetic Demo History (28-day window)",
+        "db_path": str(resolved),
+        "skus": [
+            "maggi_70g",
+            "amul_milk_500ml",
+            "parle_g_100g",
+            "tata_salt_1kg",
+            "good_day_100g",
+        ],
+    }
 
 
 def log_audit(

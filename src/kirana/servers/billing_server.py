@@ -255,6 +255,27 @@ def checkout_order(
                         line["line_total"],
                     ),
                 )
+                stock_after = int(line["remaining_stock"])
+                stock_before = stock_after + int(line["quantity"])
+                conn.execute(
+                    """
+                    INSERT INTO stock_movements (
+                        movement_id, sku, movement_type, qty_delta, stock_before, stock_after,
+                        source_ref, notes, idempotency_key, created_at
+                    ) VALUES (?, ?, 'sale', ?, ?, ?, ?, ?, ?, ?);
+                    """,
+                    (
+                        f"MOV-{uuid.uuid4().hex[:8].upper()}",
+                        line["sku"],
+                        -int(line["quantity"]),
+                        stock_before,
+                        stock_after,
+                        order_id,
+                        "Customer checkout",
+                        f"sale:{order_id}:{line['sku']}",
+                        created_at,
+                    ),
+                )
             log_audit(
                 conn,
                 "billing",

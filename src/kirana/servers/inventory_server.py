@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import re
+import uuid
+from datetime import datetime, timezone
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
 
 from kirana.db import get_connection, log_audit
+from kirana.security import verify_scope_token
 
 server = MCPServer("inventory", log_level="WARNING")
 
@@ -143,6 +146,121 @@ def check_low_stock(threshold_override: int | None = None) -> dict[str, Any]:
             f"low_count={len(low_items)}",
         )
     return {"low_stock_items": low_items}
+
+
+@server.tool(description="Adjust product stock by a positive or negative delta and record an audit movement.")
+def adjust_stock(
+    sku: str,
+    qty_delta: int,
+    reason: str = "manual_adjustment",
+    idempotency_key: str | None = None,
+    scope_token: str | None = None,
+) -> dict[str, Any]:
+    """Apply a validated stock adjustment in a single transaction with movement logging."""
+    with get_connection() as conn:
+        if not scope_token or not verify_scope_token(scope_token, "inventory:adjust"):
+            log_audit(conn, "inventory", "adjust_stock", "inventory:adjust", "denied", "invalid_scope_token")
+            return {
+                "ok": False,
+                "error": "UNAUTHORIZED_SCOPE",
+                "message": "Missing or invalid inventory:adjust capability token.",
+            }
+        if int(qty_delta) == 0:
+            return {"ok": False, "error": "ZERO_DELTA", "message": "qty_delta must be non-zero."}
+
+        effective_key = (idempotency_key or "").strip() or None
+        conn.execute("BEGIN IMMEDIATE;")
+        try:
+            if effective_key:
+                existing = conn.execute(
+                    "SELECT * FROM stock_movements WHERE idempotency_key = ?;",
+                    (effective_key,),
+                ).fetchone()
+                if existing is not None:
+                    conn.execute("COMMIT;")
+                    return {
+                        "ok": True,
+                        "idempotent_replay": True,
+                        "movement_id": existing["movement_id"],
+                        "sku": existing["sku"],
+                        "qty_delta": int(existing["qty_delta"]),
+                        "stock_before": int(existing["stock_before"]),
+                        "stock_after": int(existing["stock_after"]),
+                    }
+
+            product = conn.execute("SELECT * FROM products WHERE sku = ?;", (sku,)).fetchone()
+            if product is None:
+                conn.execute("ROLLBACK;")
+                log_audit(conn, "inventory", "adjust_stock", "inventory:adjust", "not_found", f"sku={sku}")
+                return {"ok": False, "error": "UNKNOWN_SKU", "sku": sku}
+
+            stock_before = int(product["stock_qty"])
+            stock_after = stock_before + int(qty_delta)
+            if stock_after < 0:
+                conn.execute("ROLLBACK;")
+                log_audit(
+                    conn,
+                    "inventory",
+                    "adjust_stock",
+                    "inventory:adjust",
+                    "rejected",
+                    f"sku={sku} before={stock_before} delta={qty_delta}",
+                )
+                return {
+                    "ok": False,
+                    "error": "NEGATIVE_STOCK_NOT_ALLOWED",
+                    "sku": sku,
+                    "stock_before": stock_before,
+                    "requested_delta": int(qty_delta),
+                }
+
+            movement_id = f"MOV-{uuid.uuid4().hex[:8].upper()}"
+            created_at = datetime.now(timezone.utc).isoformat()
+            conn.execute("UPDATE products SET stock_qty = ? WHERE sku = ?;", (stock_after, sku))
+            conn.execute(
+                """
+                INSERT INTO stock_movements (
+                    movement_id, sku, movement_type, qty_delta, stock_before, stock_after,
+                    source_ref, notes, idempotency_key, created_at
+                ) VALUES (?, ?, 'adjustment', ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    movement_id,
+                    sku,
+                    int(qty_delta),
+                    stock_before,
+                    stock_after,
+                    "owner_adjustment",
+                    reason.strip() or "manual_adjustment",
+                    effective_key or f"adj:{movement_id}",
+                    created_at,
+                ),
+            )
+            log_audit(
+                conn,
+                "inventory",
+                "adjust_stock",
+                "inventory:adjust",
+                "ok",
+                f"sku={sku} delta={qty_delta} after={stock_after}",
+            )
+            conn.execute("COMMIT;")
+        except Exception:
+            conn.execute("ROLLBACK;")
+            raise
+
+    return {
+        "ok": True,
+        "idempotent_replay": False,
+        "movement_id": movement_id,
+        "sku": sku,
+        "product_name": product["name"],
+        "qty_delta": int(qty_delta),
+        "stock_before": stock_before,
+        "stock_after": stock_after,
+        "reason": reason.strip() or "manual_adjustment",
+        "created_at": created_at,
+    }
 
 
 @server.resource("kirana://inventory/catalog", mime_type="application/json")

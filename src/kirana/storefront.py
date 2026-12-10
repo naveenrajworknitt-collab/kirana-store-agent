@@ -74,13 +74,18 @@ def get_owner_token() -> str:
 _EPHEMERAL_OWNER_TOKEN = secrets.token_urlsafe(24)
 
 
-def verify_owner_auth(auth_header: str | None) -> bool:
-    """Verify Bearer authorization for the owner diagnostics endpoint."""
-    if not auth_header or not auth_header.startswith("Bearer "):
-        return False
-    provided = auth_header[7:].strip()
+def verify_owner_auth(auth_header: str | None, cookie_token: str | None = None) -> bool:
+    """Verify Bearer authorization or owner session cookie for owner endpoints."""
     expected = get_owner_token()
-    return bool(provided) and hmac.compare_digest(provided, expected)
+    if auth_header and auth_header.startswith("Bearer "):
+        provided = auth_header[7:].strip()
+        if provided and hmac.compare_digest(provided, expected):
+            return True
+    if cookie_token:
+        provided_cookie = cookie_token.strip()
+        if provided_cookie and hmac.compare_digest(provided_cookie, expected):
+            return True
+    return False
 
 
 @dataclass
@@ -466,16 +471,38 @@ async def execute_bag_checkout(
             )
         return False, 400, "Unable to place your order right now. Please try again.", None
 
-    # Internal low-stock automation runs silently via MCP (never exposed to shopper)
+    # Internal low-stock and reorder analytics automation runs silently via MCP (never exposed to shopper)
     low_stock_items = list(order.get("low_stock_items", []))
+    drafted_skus: set[str] = set()
     if low_stock_items:
         await hub.call_tool("inventory", "check_low_stock", {})
-        for low_item in low_stock_items:
+    for line in order.get("items", []):
+        sku = str(line["sku"])
+        rec = await hub.call_tool(
+            "inventory_analytics",
+            "get_reorder_recommendation",
+            {"sku": sku, "window_days": 28},
+        )
+        if rec.get("ok") and rec.get("needs_reorder") and int(rec.get("recommended_reorder_qty", 0)) > 0:
             await hub.call_tool(
                 "supplier_comms",
                 "generate_restock_draft",
                 {
-                    "sku": low_item["sku"],
+                    "sku": sku,
+                    "target_stock": int(rec["target_stock"]),
+                    "suggested_qty_override": int(rec["recommended_reorder_qty"]),
+                    "scope_token": hub.issue_token("supplier:draft"),
+                },
+            )
+            drafted_skus.add(sku)
+    for low_item in low_stock_items:
+        sku = str(low_item["sku"])
+        if sku not in drafted_skus:
+            await hub.call_tool(
+                "supplier_comms",
+                "generate_restock_draft",
+                {
+                    "sku": sku,
                     "scope_token": hub.issue_token("supplier:draft"),
                 },
             )

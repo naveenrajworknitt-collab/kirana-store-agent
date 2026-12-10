@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hmac
 import os
 import secrets
 from contextlib import asynccontextmanager
@@ -16,13 +17,14 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from kirana.agent import KiranaAgent
-from kirana.db import get_connection, seed_database
+from kirana.db import get_connection, load_demo_analytics_history, seed_database
 from kirana.mcp_hub import KiranaMCPHub
 from kirana.storefront import (
     ShopperSession,
     assistant_status_label,
     execute_bag_checkout,
     format_customer_reply,
+    get_owner_token,
     load_customer_catalog,
     refresh_bag_quote,
     serialize_bag,
@@ -35,10 +37,15 @@ from kirana.storefront import (
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _SESSION_COOKIE = "kirana_session"
+_OWNER_COOKIE = "kirana_owner"
 
 
 def _load_storefront_html() -> str:
     return (_TEMPLATES_DIR / "storefront.html").read_text(encoding="utf-8")
+
+
+def _load_owner_html() -> str:
+    return (_TEMPLATES_DIR / "owner.html").read_text(encoding="utf-8")
 
 
 def create_app(
@@ -49,6 +56,7 @@ def create_app(
     resolved_db = Path(db_path or os.environ.get("KIRANA_DB_PATH") or "data/kirana.db")
     resolved_drafts = Path(drafts_dir or os.environ.get("KIRANA_DRAFTS_DIR") or "data/supplier_drafts")
     storefront_html = _load_storefront_html()
+    owner_html = _load_owner_html()
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
@@ -222,13 +230,210 @@ def create_app(
         _attach_session_cookie(resp, session, is_new)
         return resp
 
+    def _is_owner_authenticated(request: Request) -> bool:
+        return verify_owner_auth(
+            request.headers.get("Authorization"),
+            request.cookies.get(_OWNER_COOKIE),
+        )
+
+    def _unauthorized_owner() -> JSONResponse:
+        return JSONResponse(
+            {"error": "Unauthorized"},
+            status_code=401,
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    async def _build_owner_dashboard_payload(request: Request, window_days: int = 28) -> dict[str, Any]:
+        hub: KiranaMCPHub = request.app.state.hub
+        analytics = await hub.call_tool(
+            "inventory_analytics",
+            "list_reorder_candidates",
+            {"window_days": window_days},
+        )
+        with get_connection(request.app.state.db_path) as conn:
+            drafts = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT draft_id, supplier_id, sku, product_name, current_stock,
+                           suggested_qty, ordered_qty, received_qty, status, file_path,
+                           message, created_at, ordered_at, received_at
+                    FROM supplier_drafts
+                    ORDER BY created_at DESC;
+                    """
+                ).fetchall()
+            ]
+            movements = [
+                dict(r)
+                for r in conn.execute(
+                    """
+                    SELECT m.movement_id, m.sku, p.name AS product_name, m.movement_type,
+                           m.qty_delta, m.stock_before, m.stock_after, m.source_ref,
+                           m.notes, m.created_at
+                    FROM stock_movements m
+                    JOIN products p ON p.sku = m.sku
+                    ORDER BY m.created_at DESC
+                    LIMIT 40;
+                    """
+                ).fetchall()
+            ]
+            demo_flag = conn.execute(
+                "SELECT COUNT(*) AS cnt FROM stock_movements WHERE movement_id LIKE 'MOV-DEMO-%';"
+            ).fetchone()
+        return {
+            "ok": True,
+            "window_days": analytics.get("window_days", window_days),
+            "demo_history_active": bool(demo_flag and int(demo_flag["cnt"]) > 0),
+            "analytics": analytics,
+            "supplier_drafts": drafts,
+            "stock_movements": movements,
+            "discovered_tools": hub.discovered_tools,
+            "mcp_trace": [t.to_dict() for t in hub.trace[-30:]],
+        }
+
+    async def owner_page(request: Request) -> HTMLResponse:
+        return HTMLResponse(owner_html)
+
+    async def owner_login(request: Request) -> JSONResponse:
+        body = await request.json()
+        token = str(body.get("token") or "").strip()
+        expected = get_owner_token()
+        if not token or not hmac.compare_digest(token, expected):
+            return _unauthorized_owner()
+        resp = JSONResponse({"ok": True})
+        resp.set_cookie(
+            key=_OWNER_COOKIE,
+            value=expected,
+            httponly=True,
+            samesite="lax",
+            path="/",
+        )
+        return resp
+
+    async def owner_logout(request: Request) -> JSONResponse:
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(key=_OWNER_COOKIE, path="/")
+        return resp
+
+    async def owner_dashboard(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        try:
+            window_days = int(request.query_params.get("window_days", "28"))
+        except ValueError:
+            window_days = 28
+        payload = await _build_owner_dashboard_payload(request, window_days=window_days)
+        return JSONResponse(payload)
+
+    async def owner_create_draft(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        body = await request.json()
+        sku = str(body.get("sku") or "").strip()
+        if not sku:
+            return JSONResponse({"ok": False, "error": "SKU is required"}, status_code=400)
+        args: dict[str, Any] = {
+            "sku": sku,
+            "scope_token": request.app.state.hub.issue_token("supplier:draft"),
+        }
+        if body.get("target_stock") is not None:
+            args["target_stock"] = int(body["target_stock"])
+        if body.get("suggested_qty") is not None:
+            args["suggested_qty_override"] = int(body["suggested_qty"])
+        draft = await request.app.state.hub.call_tool(
+            "supplier_comms",
+            "generate_restock_draft",
+            args,
+        )
+        if not draft.get("ok"):
+            return JSONResponse(draft, status_code=400)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "draft": draft, "dashboard": dashboard})
+
+    async def owner_mark_ordered(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        draft_id = request.path_params["draft_id"]
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        args: dict[str, Any] = {
+            "draft_id": draft_id,
+            "scope_token": request.app.state.hub.issue_token("supplier:draft"),
+        }
+        if body.get("ordered_qty") is not None:
+            args["ordered_qty"] = int(body["ordered_qty"])
+        result = await request.app.state.hub.call_tool(
+            "supplier_comms",
+            "mark_order_placed",
+            args,
+        )
+        if not result.get("ok"):
+            return JSONResponse(result, status_code=400)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "order": result, "dashboard": dashboard})
+
+    async def owner_receive_order(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        draft_id = request.path_params["draft_id"]
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        args: dict[str, Any] = {
+            "draft_id": draft_id,
+            "scope_token": request.app.state.hub.issue_token("supplier:draft"),
+        }
+        if body.get("received_qty") is not None:
+            args["received_qty"] = int(body["received_qty"])
+        if body.get("idempotency_key"):
+            args["idempotency_key"] = str(body["idempotency_key"])
+        result = await request.app.state.hub.call_tool(
+            "supplier_comms",
+            "receive_supplier_order",
+            args,
+        )
+        if not result.get("ok"):
+            return JSONResponse(result, status_code=400)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "receipt": result, "dashboard": dashboard})
+
+    async def owner_adjust_stock(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        body = await request.json()
+        sku = str(body.get("sku") or "").strip()
+        try:
+            qty_delta = int(body.get("qty_delta"))
+        except (TypeError, ValueError):
+            return JSONResponse({"ok": False, "error": "Invalid qty_delta"}, status_code=400)
+        reason = str(body.get("reason") or "owner_adjustment").strip()
+        args: dict[str, Any] = {
+            "sku": sku,
+            "qty_delta": qty_delta,
+            "reason": reason,
+            "scope_token": request.app.state.hub.issue_token("inventory:adjust"),
+        }
+        if body.get("idempotency_key"):
+            args["idempotency_key"] = str(body["idempotency_key"])
+        result = await request.app.state.hub.call_tool("inventory", "adjust_stock", args)
+        if not result.get("ok"):
+            return JSONResponse(result, status_code=400)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "adjustment": result, "dashboard": dashboard})
+
+    async def owner_load_demo_history(request: Request) -> JSONResponse:
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
+        demo = load_demo_analytics_history(request.app.state.db_path)
+        dashboard = await _build_owner_dashboard_payload(request)
+        return JSONResponse({"ok": True, "demo": demo, "dashboard": dashboard})
+
     async def owner_diagnostics(request: Request) -> JSONResponse:
-        if not verify_owner_auth(request.headers.get("Authorization")):
-            return JSONResponse(
-                {"error": "Unauthorized"},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+        if not _is_owner_authenticated(request):
+            return _unauthorized_owner()
         hub: KiranaMCPHub = request.app.state.hub
         with get_connection(request.app.state.db_path) as conn:
             inventory = [
@@ -240,7 +445,7 @@ def create_app(
             drafts = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT draft_id, sku, suggested_qty, status, file_path, message FROM supplier_drafts ORDER BY created_at DESC;"
+                    "SELECT draft_id, sku, suggested_qty, ordered_qty, received_qty, status, file_path, message FROM supplier_drafts ORDER BY created_at DESC;"
                 ).fetchall()
             ]
         return JSONResponse(
@@ -255,12 +460,21 @@ def create_app(
     return Starlette(
         routes=[
             Route("/", index, methods=["GET"]),
+            Route("/owner", owner_page, methods=["GET"]),
             Route("/api/catalog", get_catalog, methods=["GET"]),
             Route("/api/state", get_state, methods=["GET"]),
             Route("/api/bag/item", bag_item, methods=["POST"]),
             Route("/api/bag/checkout", bag_checkout, methods=["POST"]),
             Route("/api/chat", chat, methods=["POST"]),
             Route("/api/reset", reset_session, methods=["POST"]),
+            Route("/api/owner/login", owner_login, methods=["POST"]),
+            Route("/api/owner/logout", owner_logout, methods=["POST"]),
+            Route("/api/owner/dashboard", owner_dashboard, methods=["GET"]),
+            Route("/api/owner/drafts", owner_create_draft, methods=["POST"]),
+            Route("/api/owner/orders/{draft_id}/order", owner_mark_ordered, methods=["POST"]),
+            Route("/api/owner/orders/{draft_id}/receive", owner_receive_order, methods=["POST"]),
+            Route("/api/owner/adjust", owner_adjust_stock, methods=["POST"]),
+            Route("/api/owner/demo-history", owner_load_demo_history, methods=["POST"]),
             Route("/api/owner/diagnostics", owner_diagnostics, methods=["GET"]),
             Mount("/static", app=StaticFiles(directory=str(_STATIC_DIR)), name="static"),
         ],

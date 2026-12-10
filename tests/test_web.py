@@ -182,3 +182,138 @@ async def test_independent_shopper_sessions(tmp_path: Path) -> None:
                 assert state_b["bag"]["item_count"] == 0
                 assert state_b["assistant"]["messages"] == []
                 assert state_b["assistant"]["clarification"] is None
+
+
+@pytest.mark.asyncio
+async def test_owner_routes_require_auth_and_end_to_end_procurement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KIRANA_OWNER_TOKEN", "test-owner-secret-token")
+    db_path = tmp_path / "kirana.db"
+    drafts_dir = tmp_path / "drafts"
+    app = create_app(db_path=db_path, drafts_dir=drafts_dir)
+
+    async with app.router.lifespan_context(app):
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as owner_client:
+            # 1) Unauthorized owner API requests rejected with 401
+            assert (await owner_client.get("/api/owner/dashboard")).status_code == 401
+            assert (await owner_client.get("/api/owner/diagnostics")).status_code == 401
+            assert (await owner_client.post("/api/owner/drafts", json={"sku": "maggi_70g"})).status_code == 401
+            assert (await owner_client.post("/api/owner/adjust", json={"sku": "maggi_70g", "qty_delta": 1})).status_code == 401
+            assert (await owner_client.post("/api/owner/demo-history")).status_code == 401
+
+            bad_login = await owner_client.post("/api/owner/login", json={"token": "wrong-token"})
+            assert bad_login.status_code == 401
+
+            # /owner page renders sign-in HTML without leaking secret or inventory counts
+            owner_html_res = await owner_client.get("/owner")
+            assert owner_html_res.status_code == 200
+            assert "test-owner-secret-token" not in owner_html_res.text
+
+            # 2) Valid login unlocks owner dashboard via HttpOnly cookie
+            login_res = await owner_client.post("/api/owner/login", json={"token": "test-owner-secret-token"})
+            assert login_res.status_code == 200
+
+            demo_res = await owner_client.post("/api/owner/demo-history")
+            assert demo_res.status_code == 200
+            demo_dash = demo_res.json()["dashboard"]
+            assert demo_dash["demo_history_active"] is True
+
+            items_by_sku = {item["sku"]: item for item in demo_dash["analytics"]["items"]}
+            maggi = items_by_sku["maggi_70g"]
+            assert maggi["daily_sales_rate"] == 4.0
+            assert maggi["reorder_point"] == 20
+            assert maggi["target_stock"] == 28
+            assert maggi["recommended_reorder_qty"] == 24
+            assert items_by_sku["amul_milk_500ml"]["lead_time_source"] == "observed"
+            assert items_by_sku["parle_g_100g"]["stockout_warning"] is True
+            assert items_by_sku["tata_salt_1kg"]["slow_moving"] is True
+            assert items_by_sku["good_day_100g"]["demand_source"] == "configured_fallback"
+
+            # 3) Draft -> Reuse Draft -> Ordered -> Received -> Idempotent Repeat Receipt
+            d1 = await owner_client.post(
+                "/api/owner/drafts",
+                json={"sku": "maggi_70g", "target_stock": 28, "suggested_qty": 24},
+            )
+            assert d1.status_code == 200
+            draft_id = d1.json()["draft"]["draft_id"]
+
+            d2 = await owner_client.post(
+                "/api/owner/drafts",
+                json={"sku": "maggi_70g", "target_stock": 28, "suggested_qty": 24},
+            )
+            assert d2.status_code == 200
+            assert d2.json()["draft"]["draft_id"] == draft_id
+            assert d2.json()["draft"]["reused_existing"] is True
+
+            ordered = await owner_client.post(
+                f"/api/owner/orders/{draft_id}/order",
+                json={"ordered_qty": 24},
+            )
+            assert ordered.status_code == 200
+            maggi_ord = {
+                x["sku"]: x for x in ordered.json()["dashboard"]["analytics"]["items"]
+            }["maggi_70g"]
+            assert maggi_ord["confirmed_incoming"] == 24
+            assert maggi_ord["inventory_position"] == 28
+            assert maggi_ord["recommended_reorder_qty"] == 0
+
+            rcpt1 = await owner_client.post(
+                f"/api/owner/orders/{draft_id}/receive",
+                json={"received_qty": 24, "idempotency_key": "web-rcpt-1"},
+            )
+            assert rcpt1.status_code == 200
+            rcpt2 = await owner_client.post(
+                f"/api/owner/orders/{draft_id}/receive",
+                json={"received_qty": 24, "idempotency_key": "web-rcpt-1"},
+            )
+            assert rcpt2.status_code == 200
+            assert rcpt2.json()["receipt"]["idempotent_replay"] is True
+            maggi_rec = {
+                x["sku"]: x for x in rcpt2.json()["dashboard"]["analytics"]["items"]
+            }["maggi_70g"]
+            assert maggi_rec["on_hand"] == 28
+            assert maggi_rec["confirmed_incoming"] == 0
+
+            # 4) Adjustment endpoint validates stock & updates ledger
+            adj = await owner_client.post(
+                "/api/owner/adjust",
+                json={"sku": "maggi_70g", "qty_delta": 2, "reason": "Audit count"},
+            )
+            assert adj.status_code == 200
+            assert adj.json()["adjustment"]["stock_after"] == 30
+            bad_adj = await owner_client.post(
+                "/api/owner/adjust",
+                json={"sku": "maggi_70g", "qty_delta": -999, "reason": "Invalid"},
+            )
+            assert bad_adj.status_code == 400
+
+        # 5) Shopper checkout updates owner movements and customer APIs remain clean
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as shopper:
+            await shopper.post("/api/bag/item", json={"sku": "maggi_70g", "delta": 2})
+            chk1 = await shopper.post("/api/bag/checkout", json={"idempotency_key": "web-sale-1"})
+            chk2 = await shopper.post("/api/bag/checkout", json={"idempotency_key": "web-sale-1"})
+            assert chk1.status_code == 200 and chk2.status_code == 200
+            assert chk1.json()["order"]["order_id"] == chk2.json()["order"]["order_id"]
+            state_json = (await shopper.get("/api/state")).json()
+            assert "supplier_drafts" not in state_json
+            assert "stock_qty" not in str(state_json)
+
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as owner_hdr:
+            dash_res = await owner_hdr.get(
+                "/api/owner/dashboard",
+                headers={"Authorization": "Bearer test-owner-secret-token"},
+            )
+            assert dash_res.status_code == 200
+            dash_data = dash_res.json()
+            maggi_final = {
+                x["sku"]: x for x in dash_data["analytics"]["items"]
+            }["maggi_70g"]
+            assert maggi_final["on_hand"] == 28
+            sale_movs = [
+                m
+                for m in dash_data["stock_movements"]
+                if m["sku"] == "maggi_70g" and m["movement_type"] == "sale" and m["qty_delta"] == -2
+            ]
+            assert len(sale_movs) == 1

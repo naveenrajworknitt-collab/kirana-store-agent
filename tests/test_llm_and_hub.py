@@ -23,6 +23,7 @@ async def test_mcp_hub_discovers_all_servers_and_traces_calls(tmp_path: Path) ->
             "customer_history",
             "billing",
             "supplier_comms",
+            "inventory_analytics",
         }
         assert "kirana://inventory/catalog" in hub.discovered_resources["inventory"]
 
