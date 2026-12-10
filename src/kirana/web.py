@@ -1048,7 +1048,7 @@ _HTML_PAGE = """<!doctype html>
       if (order && order.ok) {
         const replayed = Boolean(order.already_processed);
         receiptStatusBadge.className = replayed ? 'badge badge-amber' : 'badge badge-green';
-        receiptStatusBadge.textContent = replayed ? 'CONFIRMED (REPLAYED)' : 'PAID & CONFIRMED';
+        receiptStatusBadge.textContent = replayed ? 'CONFIRMED (REPLAYED)' : 'ORDER CONFIRMED';
         receiptSub.textContent = `RECEIPT #${order.order_id} \u00b7 ATOMIC SQLITE CHECKOUT`;
 
         const rows = (order.items || []).map(item => `

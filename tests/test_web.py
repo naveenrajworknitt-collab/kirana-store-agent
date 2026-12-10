@@ -21,6 +21,8 @@ async def test_web_ui_smoke_and_reset(tmp_path: Path) -> None:
             assert home.status_code == 200
             assert "Kirana Store" in home.text
             assert "Tool activity" in home.text
+            assert "ORDER CONFIRMED" in home.text
+            assert "PAID & CONFIRMED" not in home.text
 
             state = await client.get("/api/state")
             assert state.status_code == 200
