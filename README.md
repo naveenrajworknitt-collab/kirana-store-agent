@@ -58,7 +58,7 @@ Prerequisites: WSL Ubuntu with `uv`, `git`, and local Ollama serving `qwen2.5:7b
 ```bash
 cd /mnt/c/Users/Naveenrajpalani/ai-dev-tools/new-agent
 uv venv --python 3.12 .venv
-uv pip install --python .venv/bin/python --link-mode=copy -e ".[dev]"
+uv pip install --python .venv/bin/python --link-mode=copy -e ".[dev,ui]"
 ```
 
 Reset and seed the SQLite dataset (`data/kirana.db`):
@@ -95,9 +95,18 @@ Runs:
 
 ### Lightweight Web UI (Post-CLI)
 ```bash
+read -rsp 'Kirana owner token: ' KIRANA_OWNER_TOKEN; printf '\n'
+export KIRANA_OWNER_TOKEN
 .venv/bin/kirana-web
-# Open http://127.0.0.1:8000
 ```
+
+Open the [owner dashboard](http://127.0.0.1:8000/owner), sign in, and select **Products → Add product**. Opening stock is recorded in the inventory ledger when the product is created. Refresh the [customer shop](http://127.0.0.1:8000/) to find the product by name or SKU.
+
+Photos are optional. Use **Update product photo** to change the image for an existing SKU. JPEG, PNG, and WebP uploads up to 5 MB are stored in a directory beside SQLite. With the default database, back up `data/kirana.photos/` alongside `data/kirana.db`. New products start with an unassigned supplier and can be stocked and sold without an InvenTree connection.
+
+### Google Cloud Run
+
+See the [Cloud Run deployment guide](docs/cloud-run.md) for the cost estimate, approval checkpoint, Firestore and Storage setup, Secret Manager, and emulator tests.
 
 ### Automated Test & Security Suite
 ```bash

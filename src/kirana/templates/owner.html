@@ -127,6 +127,32 @@
     .banner-info { background: var(--green-soft); color: var(--green); border: 1px solid #a7f3d0; }
     .hidden { display: none !important; }
     .muted { color: var(--muted); font-size: 0.82rem; }
+    .owner-tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .owner-tabs [aria-selected="true"] { background: var(--green); color: #fff; border-color: var(--green); }
+    .product-form { max-width: 760px; }
+    .product-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+      gap: 12px 16px;
+      margin-bottom: 16px;
+    }
+    .product-fields label { display: grid; gap: 5px; align-content: start; font-size: 0.9rem; font-weight: 600; }
+    .product-fields input, .product-fields select {
+      width: 100%;
+      min-width: 0;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font: inherit;
+      color: var(--text);
+      background: var(--surface);
+    }
+    .product-fields [aria-invalid="true"] { border-color: var(--danger); }
+    .product-fields small { font-weight: 400; }
+    .product-form details { margin-bottom: 16px; }
+    .product-form details > .product-fields { margin-top: 12px; }
+    .product-form summary { color: var(--green); cursor: pointer; font-weight: 600; }
+    .product-error { color: var(--danger); font-size: 0.88rem; }
     pre {
       background: #17201b;
       color: #e6efe9;
@@ -166,6 +192,11 @@
     </section>
 
     <section id="owner-dashboard-section" class="hidden">
+      <div class="owner-tabs" role="tablist" aria-label="Owner dashboard">
+        <button class="btn" type="button" id="inventory-tab" role="tab" aria-controls="inventory-panel" aria-selected="true">Inventory</button>
+        <button class="btn" type="button" id="products-tab" role="tab" aria-controls="products-panel" aria-selected="false" tabindex="-1">Products</button>
+      </div>
+      <div id="inventory-panel" role="tabpanel" aria-labelledby="inventory-tab">
       <div id="demo-label-banner" class="banner banner-demo hidden">
         Synthetic Demo History Active (28-day window): Maggi demand is 4/day (on-hand 4 → ROP 20, target 28, reorder 24); Amul Milk 500ml uses observed 1-day lead time; Parle-G flags stockout history; Tata Salt flags slow-moving stock.
       </div>
@@ -240,6 +271,53 @@
         <h2>MCP Server Activity (Authenticated Diagnostics)</h2>
         <pre id="trace-pre">[]</pre>
       </section>
+      </div>
+
+      <div id="products-panel" role="tabpanel" aria-labelledby="products-tab" hidden>
+        <section class="card">
+          <h2>Add product</h2>
+          <form class="product-form" id="add-product-form">
+            <div class="product-fields">
+              <label>SKU <input name="sku" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,63}" autocapitalize="none" /></label>
+              <label>Product name <input name="name" required maxlength="120" /></label>
+              <label>Category <input name="category" required maxlength="120" /></label>
+              <label>Pack size <input name="pack_size" required maxlength="120" placeholder="250 g pouch" /></label>
+              <label>Selling price (₹) <input name="price" type="number" min="0" max="99999999.99" step="0.01" required /></label>
+              <label>Opening quantity <input name="opening_qty" type="number" min="0" step="1" value="0" required /></label>
+              <label>Photo (optional)
+                <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" />
+                <small class="muted">JPEG, PNG, or WebP up to 5 MB.</small>
+              </label>
+            </div>
+            <details>
+              <summary>Optional reorder settings</summary>
+              <div class="product-fields">
+                <label>Reorder threshold <input name="reorder_threshold" type="number" min="0" step="1" placeholder="0" /></label>
+                <label>Lead time (days) <input name="lead_time_days" type="number" min="0" step="1" placeholder="3" /></label>
+                <label>Safety buffer (days) <input name="safety_buffer_days" type="number" min="0" step="1" placeholder="2" /></label>
+                <label>Review interval (days) <input name="review_interval_days" type="number" min="0" step="1" placeholder="2" /></label>
+                <label>Reorder pack quantity <input name="pack_size_qty" type="number" min="1" step="1" placeholder="6" /></label>
+              </div>
+            </details>
+            <p class="product-error" id="add-product-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Add product</button>
+          </form>
+        </section>
+        <section class="card">
+          <h2>Update product photo</h2>
+          <form class="product-form" id="product-photo-form">
+            <div class="product-fields">
+              <label>Product <select name="sku" id="photo-product-sku" required></select></label>
+              <label>Photo
+                <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required />
+                <small class="muted">JPEG, PNG, or WebP up to 5 MB.</small>
+              </label>
+            </div>
+            <p class="product-error" id="product-photo-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary">Save photo</button>
+          </form>
+        </section>
+      </div>
     </section>
   </main>
 
@@ -254,6 +332,30 @@
     const logoutBtn = document.getElementById('logout-btn');
     const banner = document.getElementById('status-banner');
     const demoBanner = document.getElementById('demo-label-banner');
+    const tabs = [...dashSection.querySelectorAll('[role="tab"]')];
+    const photoProductSelect = document.getElementById('photo-product-sku');
+
+    function selectOwnerTab(selected) {
+      for (const tab of tabs) {
+        const active = tab === selected;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+      }
+    }
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => selectOwnerTab(tab));
+      tab.addEventListener('keydown', (event) => {
+        const indices = { ArrowLeft: (index + tabs.length - 1) % tabs.length,
+          ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 };
+        if (!Object.hasOwn(indices, event.key)) return;
+        event.preventDefault();
+        const selected = tabs[indices[event.key]];
+        selectOwnerTab(selected);
+        selected.focus();
+      });
+    });
 
     function esc(str) {
       return String(str ?? '').replace(/[&<>"']/g, s => ({
@@ -290,6 +392,10 @@
 
       const analytics = d.analytics || { items: [], candidates: [], slow_moving_items: [] };
       const items = analytics.items || [];
+      const selectedSku = photoProductSelect.value;
+      photoProductSelect.replaceChildren(new Option('Choose a product', ''),
+        ...items.map(item => new Option(`${item.name} (${item.sku})`, item.sku)));
+      if (items.some(item => item.sku === selectedSku)) photoProductSelect.value = selectedSku;
       const incomingTotal = items.reduce((acc, x) => acc + (x.confirmed_incoming || 0), 0);
       const stockoutCount = items.filter(x => x.stockout_warning).length;
 
@@ -407,6 +513,63 @@
       }
       renderDashboard(res.data);
     }
+
+    async function saveProduct(event, errorId, replacingPhoto = false) {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const button = form.querySelector('[type="submit"]');
+      const error = document.getElementById(errorId);
+      const invalid = form.querySelector('[aria-invalid="true"]');
+      invalid?.removeAttribute('aria-invalid');
+      invalid?.removeAttribute('aria-errormessage');
+      error.hidden = true;
+
+      function showError(message, fieldName) {
+        const field = fieldName && form.elements.namedItem(fieldName);
+        error.textContent = message;
+        error.hidden = false;
+        if (field instanceof HTMLElement) {
+          const details = field.closest('details');
+          if (details) details.open = true;
+          field.setAttribute('aria-invalid', 'true');
+          field.setAttribute('aria-errormessage', errorId);
+          field.focus();
+        }
+      }
+
+      const data = new FormData(form);
+      if (data.get('photo')?.size > 5 * 1024 * 1024) {
+        showError('Upload a photo up to 5 MB.', 'photo');
+        return;
+      }
+      const url = replacingPhoto
+        ? `/api/owner/products/${encodeURIComponent(data.get('sku'))}/photo`
+        : '/api/owner/products';
+      if (replacingPhoto) data.delete('sku');
+      button.disabled = true;
+      try {
+        const response = await fetch(url, { method: 'POST', body: data });
+        const result = await response.json();
+        if (!response.ok) {
+          if (response.status === 401) setAuthenticatedUI(false);
+          else showError(result.message || 'Could not save the product.', result.field);
+          return;
+        }
+        form.reset();
+        renderDashboard(result.dashboard);
+        if (replacingPhoto) photoProductSelect.value = result.product.sku;
+        showBanner(replacingPhoto ? 'Product photo saved.' : 'Product added to the shop.');
+      } catch {
+        showError('Could not confirm the save. Refresh the dashboard to check.');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    document.getElementById('add-product-form').addEventListener('submit',
+      event => saveProduct(event, 'add-product-error'));
+    document.getElementById('product-photo-form').addEventListener('submit',
+      event => saveProduct(event, 'product-photo-error', true));
 
     document.getElementById('drafts-body').addEventListener('click', async (event) => {
       const button = event.target.closest('button[data-inventree-draft]');

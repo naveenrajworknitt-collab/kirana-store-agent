@@ -72,6 +72,8 @@ class KiranaAgent:
                 "unit": product["unit"],
                 "unit_price": float(product["unit_price"]),
                 "quantity": quantity,
+                "pack_size_label": product.get("pack_size_label"),
+                "photo_filename": product.get("photo_filename"),
             }
 
     def _clear_session_order(self) -> None:

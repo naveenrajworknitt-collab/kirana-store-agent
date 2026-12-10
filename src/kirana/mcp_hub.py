@@ -15,6 +15,7 @@ from typing import Any
 
 from mcp import ClientSession, StdioServerParameters, stdio_client
 
+from kirana.cloud_config import CLOUD_ENV, cloud_enabled
 from kirana.inventree import INVENTREE_ENV
 from kirana.security import issue_scope_token, redact_sensitive
 
@@ -79,6 +80,7 @@ class KiranaMCPHub:
             "KIRANA_DB_PATH": str(self.db_path),
             "KIRANA_DRAFTS_DIR": str(self.drafts_dir),
             "KIRANA_SCOPE_SECRET": self.scope_secret,
+            **{key: os.environ[key] for key in CLOUD_ENV if key in os.environ},
         }
         try:
             for server_name, module_name in SERVER_MODULES.items():
@@ -126,14 +128,17 @@ class KiranaMCPHub:
         result = await session.call_tool(tool_name, args)
         duration_ms = round((time.perf_counter() - start) * 1000.0, 2)
 
-        if result.structured_content is not None:
+        if result.is_error:
+            payload = {"ok": False, "error": "TOOL_FAILED", "message": "The store operation failed. Please retry."}
+        elif result.structured_content is not None:
             payload = dict(result.structured_content)
         else:
             raw_text = "".join(getattr(block, "text", "") for block in result.content)
             payload = json.loads(raw_text) if raw_text else {}
 
+        redacted_args = {"scope_token": "[REDACTED_SCOPE_TOKEN]", "photo_data": "[PHOTO_UPLOAD]"}
         safe_args = {
-            k: ("[REDACTED_SCOPE_TOKEN]" if k == "scope_token" else json.loads(redact_sensitive(json.dumps(v))))
+            k: redacted_args[k] if k in redacted_args else json.loads(redact_sensitive(json.dumps(v)))
             for k, v in args.items()
         }
         ok = not bool(result.is_error) and payload.get("ok", True) is not False
@@ -146,6 +151,8 @@ class KiranaMCPHub:
             duration_ms=duration_ms,
         )
         self.trace.append(record)
+        if cloud_enabled() and len(self.trace) > 256:
+            del self.trace[:-256]
         if self.on_trace is not None:
             self.on_trace(record)
         return payload

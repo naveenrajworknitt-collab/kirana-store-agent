@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from kirana.db import get_connection, log_audit
+from kirana.products import create_product_record, replace_product_photo
 from kirana.security import verify_scope_token
 
 server = MCPServer("inventory", log_level="WARNING")
@@ -53,8 +54,26 @@ def _product_dict(row: Any) -> dict[str, Any]:
         "stock_qty": int(row["stock_qty"]),
         "reorder_threshold": int(row["reorder_threshold"]),
         "supplier_id": row["supplier_id"],
+        "pack_size_label": row["pack_size_label"],
+        "photo_filename": row["photo_filename"],
         "in_stock": int(row["stock_qty"]) > 0,
     }
+
+
+@server.tool(description="Create a product with optional opening stock and a base64-encoded photo.")
+def create_product(
+    product: dict[str, Any], photo_data: str | None = None, scope_token: str | None = None
+) -> dict[str, Any]:
+    if not scope_token or not verify_scope_token(scope_token, "inventory:product"):
+        return {"ok": False, "error": "UNAUTHORIZED_SCOPE", "message": "Owner product permission required."}
+    return create_product_record(product, photo_data)
+
+
+@server.tool(description="Replace a product photo with a base64-encoded image.")
+def set_product_photo(sku: str, photo_data: str, scope_token: str | None = None) -> dict[str, Any]:
+    if not scope_token or not verify_scope_token(scope_token, "inventory:product"):
+        return {"ok": False, "error": "UNAUTHORIZED_SCOPE", "message": "Owner product permission required."}
+    return replace_product_photo(sku, photo_data)
 
 
 @server.tool(description="Search Kirana store products by Hinglish or English query.")

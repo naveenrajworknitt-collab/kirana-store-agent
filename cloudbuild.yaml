@@ -1,0 +1,51 @@
+# An approval-required GitHub trigger updates an existing, manually configured service.
+steps:
+  - id: check-existing-service
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud run services describe kirana --project="$PROJECT_ID" --region=us-central1 --format=json |
+          python3 scripts/verify_cloud_run.py "$PROJECT_ID" "$COMMIT_SHA"
+
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--platform', 'linux/amd64', '-t', 'us-central1-docker.pkg.dev/$PROJECT_ID/kirana/app:$COMMIT_SHA', '.']
+
+  - id: check-package
+    name: gcr.io/cloud-builders/docker
+    args:
+      - run
+      - --rm
+      - --network
+      - none
+      - us-central1-docker.pkg.dev/$PROJECT_ID/kirana/app:$COMMIT_SHA
+      - python
+      - -c
+      - |
+        from kirana.web import create_app
+        app = create_app()
+        assert any(route.path == "/healthz" for route in app.routes)
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', 'us-central1-docker.pkg.dev/$PROJECT_ID/kirana/app:$COMMIT_SHA']
+
+  - id: deploy-image
+    name: gcr.io/google.com/cloudsdktool/google-cloud-cli:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -euo pipefail
+        gcloud run services describe kirana --project="$PROJECT_ID" --region=us-central1 --format=json |
+          python3 scripts/verify_cloud_run.py "$PROJECT_ID" "$COMMIT_SHA"
+        exec gcloud run services update kirana --project="$PROJECT_ID" --region=us-central1 \
+          --image="us-central1-docker.pkg.dev/$PROJECT_ID/kirana/app:$COMMIT_SHA" --quiet
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 600s
+queueTtl: 1800s

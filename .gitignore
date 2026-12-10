@@ -1,4 +1,11 @@
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*credentials*.json
+service-account*.json
+gcloud-key*.json
 .venv/
 __pycache__/
 *.py[cod]
@@ -11,4 +18,5 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/supplier_drafts/
+data/*.photos/
 .deepeval/

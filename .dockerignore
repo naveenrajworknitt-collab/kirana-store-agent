@@ -1,0 +1,17 @@
+*
+!Dockerfile
+!pyproject.toml
+!README.md
+!requirements-cloud.txt
+!src/
+!src/kirana/
+!src/kirana/**
+**/__pycache__/
+**/.env*
+**/*.pem
+**/*.key
+**/*.db
+**/*.sqlite*
+**/*credentials*.json
+**/service-account*.json
+**/gcloud-key*.json

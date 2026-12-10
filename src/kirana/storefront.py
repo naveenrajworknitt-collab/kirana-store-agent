@@ -15,6 +15,7 @@ from typing import Any
 from kirana.agent import AgentTurnResult, KiranaAgent
 from kirana.db import get_connection
 from kirana.mcp_hub import KiranaMCPHub
+from kirana.product_photos import product_photo_url
 
 _SIZE_RE = re.compile(r"\b(\d+(?:\.\d+)?\s*(?:ml|l|g|kg))\b", re.IGNORECASE)
 
@@ -55,8 +56,11 @@ def get_brand(sku: str, name: str) -> str:
     return name.split()[0] if name else "Kirana"
 
 
-def get_product_image_url(sku: str) -> str | None:
-    """Return static image URL if a local product photo exists on disk."""
+def get_product_image_url(sku: str, photo_filename: str | None = None) -> str | None:
+    """Prefer an uploaded photo and fall back to a packaged photo."""
+    uploaded = product_photo_url(photo_filename)
+    if uploaded:
+        return uploaded
     for ext in (".jpg", ".jpeg", ".png", ".webp"):
         if (_IMAGES_DIR / f"{sku}{ext}").is_file():
             return f"/static/images/{sku}{ext}"
@@ -79,11 +83,11 @@ def verify_owner_auth(auth_header: str | None, cookie_token: str | None = None) 
     expected = get_owner_token()
     if auth_header and auth_header.startswith("Bearer "):
         provided = auth_header[7:].strip()
-        if provided and hmac.compare_digest(provided, expected):
+        if provided and hmac.compare_digest(provided.encode(), expected.encode()):
             return True
     if cookie_token:
         provided_cookie = cookie_token.strip()
-        if provided_cookie and hmac.compare_digest(provided_cookie, expected):
+        if provided_cookie and hmac.compare_digest(provided_cookie.encode(), expected.encode()):
             return True
     return False
 
@@ -110,7 +114,10 @@ def load_customer_catalog(
     """Load customer-safe catalog items without exposing exact stock counts."""
     with get_connection(db_path) as conn:
         rows = conn.execute(
-            "SELECT sku, name, aliases_json, category, unit, unit_price, stock_qty FROM products ORDER BY name;"
+            """
+            SELECT sku, name, aliases_json, category, unit, unit_price, stock_qty, pack_size_label, photo_filename
+            FROM products ORDER BY name;
+            """
         ).fetchall()
 
     items: list[dict[str, Any]] = []
@@ -125,9 +132,9 @@ def load_customer_catalog(
         cat_label = _CATEGORY_LABELS.get(cat_raw, cat_raw.title())
         categories_seen[cat_raw] = cat_label
         brand = get_brand(sku, name)
-        pack_size = extract_pack_size(sku, name, r["unit"])
+        pack_size = r["pack_size_label"] or extract_pack_size(sku, name, r["unit"])
         aliases = json.loads(r["aliases_json"])
-        search_terms = " ".join([name, brand, pack_size, cat_label, *aliases]).lower()
+        search_terms = " ".join([sku, name, brand, pack_size, cat_label, *aliases]).lower()
 
         if cat_norm and cat_norm != "all" and cat_raw.lower() != cat_norm:
             continue
@@ -145,7 +152,7 @@ def load_customer_catalog(
                 "category_label": cat_label,
                 "price": float(r["unit_price"]),
                 "in_stock": int(r["stock_qty"]) > 0,
-                "image_url": get_product_image_url(sku),
+                "image_url": get_product_image_url(sku, r["photo_filename"]),
                 "aliases": aliases,
             }
         )
@@ -177,12 +184,12 @@ def serialize_bag(agent: KiranaAgent, quote: dict[str, Any] | None = None) -> di
                 "sku": sku,
                 "name": entry["name"],
                 "brand": get_brand(sku, entry["name"]),
-                "pack_size": extract_pack_size(sku, entry["name"], entry["unit"]),
+                "pack_size": entry.get("pack_size_label") or extract_pack_size(sku, entry["name"], entry["unit"]),
                 "unit": entry["unit"],
                 "unit_price": unit_price,
                 "quantity": qty,
                 "line_total": line_total,
-                "image_url": get_product_image_url(sku),
+                "image_url": get_product_image_url(sku, entry.get("photo_filename")),
             }
         )
 
@@ -209,11 +216,11 @@ def serialize_clarification_cards(agent: KiranaAgent) -> dict[str, Any] | None:
                 "sku": sku,
                 "name": name,
                 "brand": get_brand(sku, name),
-                "pack_size": extract_pack_size(sku, name, cand["unit"]),
+                "pack_size": cand.get("pack_size_label") or extract_pack_size(sku, name, cand["unit"]),
                 "unit": cand["unit"],
                 "price": float(cand["unit_price"]),
                 "in_stock": int(cand["stock_qty"]) > 0,
-                "image_url": get_product_image_url(sku),
+                "image_url": get_product_image_url(sku, cand.get("photo_filename")),
                 "reply_value": name,
             }
         )
@@ -386,6 +393,8 @@ async def update_bag_item(
             "unit": product["unit"],
             "unit_price": float(product["unit_price"]),
             "quantity": target_qty,
+            "pack_size_label": product.get("pack_size_label"),
+            "photo_filename": product.get("photo_filename"),
         }
 
     # Any bag modification starts a fresh checkout cycle
@@ -461,6 +470,8 @@ async def execute_bag_checkout(
 
     if not order.get("ok"):
         err = order.get("error", "CHECKOUT_FAILED")
+        if err == "TOOL_FAILED":
+            return False, 503, "Could not confirm the order. Please try again.", None
         if err == "INSUFFICIENT_STOCK":
             prod_name = order.get("product_name", "an item in your bag")
             return (

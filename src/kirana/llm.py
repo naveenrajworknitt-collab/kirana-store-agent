@@ -1,7 +1,8 @@
-"""Hinglish NLU powered by local Ollama qwen2.5:7b with Pydantic validation."""
+"""Hinglish NLU with Ollama, Gemini, and a deterministic fallback."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -10,8 +11,12 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field
 
+from kirana.cloud_config import cloud_enabled, inference_provider
+
 DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5:7b"
+DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
+_GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
 
 _HINGLISH_NUMBERS: dict[str, int] = {
     "ek": 1,
@@ -193,7 +198,14 @@ class HinglishNLU:
         timeout_seconds: float = 90.0,
     ) -> None:
         self.base_url = (base_url or os.environ.get("OLLAMA_URL") or DEFAULT_OLLAMA_URL).rstrip("/")
-        self.model = model or os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
+        self.provider = inference_provider()
+        if self.provider == "gemini":
+            self.model = model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+            if not re.fullmatch(r"[A-Za-z0-9._-]+", self.model):
+                raise ValueError("GEMINI_MODEL must be a model ID.")
+            self.api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        else:
+            self.model = model or os.environ.get("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
         self.timeout_seconds = timeout_seconds
 
     async def parse(self, user_text: str, state: str = "COLLECTING", context_hint: str = "") -> ParsedTurn:
@@ -201,6 +213,8 @@ class HinglishNLU:
         quick = _deterministic_rule_hints(user_text, state)
         if quick is not None:
             return quick
+        if self.provider == "fallback":
+            return _heuristic_parse_order(user_text, state)
 
         user_prompt = (
             f"Current state: {state}\n"
@@ -219,13 +233,36 @@ class HinglishNLU:
             ],
         }
         try:
-            async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
-                resp = await client.post(f"{self.base_url}/api/chat", json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-            content = data.get("message", {}).get("content", "{}")
+            if self.provider == "gemini":
+                if not self.api_key:
+                    return _heuristic_parse_order(user_text, state)
+                if cloud_enabled():
+                    from kirana.firestore_db import reserve_gemini_call
+
+                    if not await asyncio.to_thread(reserve_gemini_call):
+                        return _heuristic_parse_order(user_text, state)
+                async with httpx.AsyncClient(timeout=min(self.timeout_seconds, 10), trust_env=False) as client:
+                    response = await client.post(
+                        f"{_GEMINI_API}/models/{self.model}:generateContent",
+                        headers={"x-goog-api-key": self.api_key},
+                        json={
+                            "systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+                            "contents": [{"parts": [{"text": user_prompt}]}],
+                            "generationConfig": {
+                                "temperature": 0, "maxOutputTokens": 512, "responseMimeType": "application/json",
+                            },
+                        },
+                    )
+                    response.raise_for_status()
+                    parts = response.json()["candidates"][0]["content"]["parts"]
+                    content = "".join(part.get("text", "") for part in parts if not part.get("thought"))
+            else:
+                async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+                    response = await client.post(f"{self.base_url}/api/chat", json=payload)
+                    response.raise_for_status()
+                    content = response.json().get("message", {}).get("content", "{}")
             parsed = ParsedTurn.model_validate_json(content)
-            parsed.source = f"ollama:{self.model}"
+            parsed.source = f"{self.provider}:{self.model}"
             if state == "AWAITING_CLARIFICATION" and parsed.intent not in ("cancel_order",):
                 parsed.intent = "clarify_answer"
                 if not parsed.clarification_text:

@@ -1064,6 +1064,8 @@
     let isBagBusy = false;
     let lastFocusedBeforeModal = null;
     let lastBagTrigger = null;
+    let checkoutKey = null;
+    try { checkoutKey = sessionStorage.getItem('kirana-checkout-key'); } catch {}
 
     function formatINR(val) {
       return '\u20B9' + Number(val || 0).toFixed(2);
@@ -1194,7 +1196,7 @@
       return (appState.catalog || []).filter(item => {
         if (activeCategory !== 'all' && item.category !== activeCategory) return false;
         if (!tokens.length) return true;
-        const hay = [item.name, item.brand, item.pack_size, item.category_label, ...(item.aliases || [])].join(' ').toLowerCase();
+        const hay = [item.sku, item.name, item.brand, item.pack_size, item.category_label, ...(item.aliases || [])].join(' ').toLowerCase();
         return tokens.every(tok => hay.includes(tok));
       });
     }
@@ -1202,7 +1204,7 @@
     function renderCategories() {
       const bar = document.getElementById('categoryBar');
       bar.innerHTML = (appState.categories || []).map(cat => `
-        <button type="button" class="cat-pill" aria-pressed="${activeCategory === cat.id}" onclick="selectCategory('${escapeHtml(cat.id)}')">
+        <button type="button" class="cat-pill" aria-pressed="${activeCategory === cat.id}" data-category="${escapeHtml(cat.id)}" onclick="selectCategory(this.dataset.category)">
           ${escapeHtml(cat.label)}
         </button>`).join('');
     }
@@ -1391,7 +1393,8 @@
     }
 
     async function fetchState() {
-      const res = await fetch('/api/state');
+      const headers = checkoutKey ? { 'X-Checkout-Retry': checkoutKey } : {};
+      const res = await fetch('/api/state', { headers });
       if (!res.ok) throw new Error('Unable to load store catalog.');
       const data = await res.json();
       applyState(data);
@@ -1433,6 +1436,11 @@
       }
     }
 
+    function forgetCheckoutKey() {
+      checkoutKey = null;
+      try { sessionStorage.removeItem('kirana-checkout-key'); } catch {}
+    }
+
     async function changeBagQty(sku, delta, animateOnAdd) {
       if (isBagBusy) return;
       isBagBusy = true;
@@ -1449,6 +1457,7 @@
           showBagAlert(data.error || 'Could not update bag.');
           return;
         }
+        forgetCheckoutKey();
         applyState(data);
         if (snapshot) {
           animatePhotoToBag(snapshot);
@@ -1475,6 +1484,7 @@
           showBagAlert(data.error || 'Could not remove item.');
           return;
         }
+        forgetCheckoutKey();
         applyState(data);
       } catch (err) {
         showBagAlert('Could not remove item right now.');
@@ -1491,10 +1501,15 @@
       btn.disabled = true;
       btn.textContent = 'Placing order...';
       try {
+        if (!checkoutKey) {
+          checkoutKey = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            value => value.toString(16).padStart(2, '0')).join('');
+          try { sessionStorage.setItem('kirana-checkout-key', checkoutKey); } catch {}
+        }
         const res = await fetch('/api/bag/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({}),
+          body: JSON.stringify({ idempotency_key: checkoutKey }),
         });
         const data = await res.json();
         if (!res.ok) {
@@ -1610,6 +1625,8 @@
         if (!res.ok) {
           throw new Error(data.error || 'Assistant unavailable.');
         }
+        const contents = bag => JSON.stringify(bag.items.map(({sku, quantity}) => [sku, quantity]));
+        if (contents(data.state.bag) !== contents(appState.bag)) forgetCheckoutKey();
         applyState(data.state);
       } catch (err) {
         errEl.textContent = err.message || 'Unable to check availability right now.';

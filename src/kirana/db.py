@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from kirana.cloud_config import cloud_enabled
 from kirana.security import redact_sensitive
 
 DEFAULT_DB_PATH = Path("data/kirana.db")
@@ -24,6 +25,11 @@ def get_db_path(explicit_path: Path | str | None = None) -> Path:
 
 def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     """Open a WAL-mode SQLite connection with foreign keys and busy timeout."""
+    if cloud_enabled():
+        from kirana.firestore_db import connect_firestore
+
+        return connect_firestore()
+
     resolved = get_db_path(db_path)
     resolved.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(resolved), timeout=10.0, isolation_level=None)
@@ -58,6 +64,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
             safety_buffer_days INTEGER NOT NULL DEFAULT 2 CHECK(safety_buffer_days >= 0),
             review_interval_days INTEGER NOT NULL DEFAULT 2 CHECK(review_interval_days >= 0),
             pack_size_qty INTEGER NOT NULL DEFAULT 6 CHECK(pack_size_qty >= 1),
+            pack_size_label TEXT,
+            photo_filename TEXT,
             tracked_since TEXT NOT NULL DEFAULT ''
         );
 
@@ -156,6 +164,8 @@ def _ensure_schema_columns(conn: sqlite3.Connection) -> None:
         "safety_buffer_days": "INTEGER NOT NULL DEFAULT 2 CHECK(safety_buffer_days >= 0)",
         "review_interval_days": "INTEGER NOT NULL DEFAULT 2 CHECK(review_interval_days >= 0)",
         "pack_size_qty": "INTEGER NOT NULL DEFAULT 6 CHECK(pack_size_qty >= 1)",
+        "pack_size_label": "TEXT",
+        "photo_filename": "TEXT",
         "tracked_since": "TEXT NOT NULL DEFAULT ''",
     }
     for col, ddl in product_migrations.items():
@@ -179,6 +189,8 @@ def _ensure_schema_columns(conn: sqlite3.Connection) -> None:
 
 def seed_database(db_path: Path | str | None = None, reset: bool = True) -> Path:
     """Initialize and seed the Kirana store SQLite database."""
+    if cloud_enabled():
+        raise RuntimeError("Seed a local SQLite database before importing it into Firestore.")
     resolved = get_db_path(db_path)
     with get_connection(resolved) as conn:
         init_schema(conn)
