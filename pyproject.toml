@@ -27,6 +27,7 @@ ui = [
 
 [project.scripts]
 kirana-agent = "kirana.cli:main"
+kirana-web = "kirana.web:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kirana"]
